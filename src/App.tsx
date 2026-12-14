@@ -9,11 +9,22 @@ import {
   ImageAdjustments,
   TemplateDefinition,
   BrandingData,
+  MediaSlotState,
+  MediaType,
 } from './types';
 import { TEMPLATES } from './data/templates';
-import { SAMPLE_LOGO, SAMPLE_BEFORE, SAMPLE_AFTER } from './data/presets';
-import { renderSurgeryComparisonCanvas } from './utils/canvasRenderer';
-import { clampImageAdjustments } from './utils/templateHelpers';
+import { SAMPLE_LOGO, SINGLE_FORM_BG, SAMPLE_BEFORE, SAMPLE_AFTER } from './data/presets';
+import {
+  CanvasMediaInput,
+  createFastVideoFrameRenderer,
+  renderSurgeryComparisonCanvas,
+} from './utils/canvasRenderer';
+import { clampImageAdjustments, getTemplateSlotCount } from './utils/templateHelpers';
+import {
+  computeExportDurationSec,
+  exportCanvasVideo,
+  ExportedVideoResult,
+} from './utils/videoExporter';
 import { TopBar } from './components/TopBar';
 import { UnifiedControlPanel } from './components/UnifiedControlPanel';
 import { InteractiveComparisonPreview } from './components/InteractiveComparisonPreview';
@@ -43,6 +54,21 @@ const DEFAULT_IMAGE_ADJUSTMENTS: ImageAdjustments = {
   },
 };
 
+const INITIAL_SLOTS: MediaSlotState[] = [
+  { url: SAMPLE_BEFORE, mediaType: 'image', adj: { ...DEFAULT_IMAGE_ADJUSTMENTS } },
+  { url: SAMPLE_AFTER, mediaType: 'image', adj: { ...DEFAULT_IMAGE_ADJUSTMENTS } },
+  {
+    url: SAMPLE_AFTER,
+    mediaType: 'image',
+    adj: { ...DEFAULT_IMAGE_ADJUSTMENTS, scale: 1.15, offsetY: -12 },
+  },
+  {
+    url: SAMPLE_AFTER,
+    mediaType: 'image',
+    adj: { ...DEFAULT_IMAGE_ADJUSTMENTS, flipH: true, scale: 1.08 },
+  },
+];
+
 const DEFAULT_BRANDING: BrandingData = {
   brandName: 'BỆNH VIỆN ĐA KHOA HẢI VÂN',
   subTitle: 'KHOA PHẪU THUẬT THẨM MỸ',
@@ -55,8 +81,11 @@ const DEFAULT_BRANDING: BrandingData = {
   serviceAlign: 'left',
   doctorFont: 'sans',
   doctorAlign: 'left',
+  singleLabel: '',
   beforeLabel: 'TRƯỚC PHẪU THUẬT',
   afterLabel: 'SAU 10 NGÀY CẮT CHỈ',
+  slot3Label: 'GÓC NGHIÊNG HOÀN THIỆN',
+  slot4Label: 'SAU 1 THÁNG ỔN ĐỊNH',
   vsLabel: 'VS',
   hotline: '0988.123.456',
   hotlineLabel: 'TƯ VẤN / ZALO',
@@ -74,14 +103,16 @@ const DEFAULT_BRANDING: BrandingData = {
   badgeStyle: 'modern_pill',
 };
 
+function detectFileMediaType(file: File): MediaType {
+  if (file.type.startsWith('video/')) return 'video';
+  if (/\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name)) return 'video';
+  return 'image';
+}
+
 export default function App() {
   const [selectedRatio, setSelectedRatio] = useState<FacebookRatio>('1:1');
   const [selectedTemplate, setSelectedTemplate] = useState<TemplateDefinition>(TEMPLATES[0]);
-
-  const [beforeImgUrl, setBeforeImgUrl] = useState<string>(SAMPLE_BEFORE);
-  const [afterImgUrl, setAfterImgUrl] = useState<string>(SAMPLE_AFTER);
-  const [beforeAdj, setBeforeAdj] = useState<ImageAdjustments>(DEFAULT_IMAGE_ADJUSTMENTS);
-  const [afterAdj, setAfterAdj] = useState<ImageAdjustments>(DEFAULT_IMAGE_ADJUSTMENTS);
+  const [slots, setSlots] = useState<MediaSlotState[]>(INITIAL_SLOTS);
 
   const [branding, setBranding] = useState<BrandingData>(() => {
     try {
@@ -116,12 +147,25 @@ export default function App() {
   const [previewDataUrl, setPreviewDataUrl] = useState<string>('');
   const [isRendering, setIsRendering] = useState<boolean>(false);
   const [mobileView, setMobileView] = useState<'preview' | 'edit'>('preview');
-  const [imagesVersion, setImagesVersion] = useState<number>(0);
+  const [mediaVersion, setMediaVersion] = useState<number>(0);
+  const [isVideoPlaying, setIsVideoPlaying] = useState<boolean>(true);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const beforeImgRef = useRef<HTMLImageElement | null>(null);
-  const afterImgRef = useRef<HTMLImageElement | null>(null);
+  const slotMediaRefs = useRef<CanvasMediaInput[]>([null, null, null, null]);
+  const loadedKeysRef = useRef<string[]>(['', '', '', '']);
+  const createdBlobUrlsRef = useRef<Set<string>>(new Set());
   const logoImgRef = useRef<HTMLImageElement | null>(null);
+  const refBgImgRef = useRef<HTMLImageElement | null>(null);
+  const isVideoPlayingRef = useRef<boolean>(isVideoPlaying);
+  isVideoPlayingRef.current = isVideoPlaying;
+
+  const activeSlotCount = getTemplateSlotCount(selectedTemplate.id);
+  const activeSlots = slots.slice(0, activeSlotCount);
+  const hasActiveVideo = activeSlots.some((s) => s.mediaType === 'video');
+  const activeVideoDurations = activeSlots
+    .filter((s) => s.mediaType === 'video')
+    .map((s) => s.durationSec ?? 0);
+  const suggestedVideoDurationSec = computeExportDurationSec(activeVideoDurations, 'auto');
 
   const loadImage = useCallback((src: string): Promise<HTMLImageElement | null> => {
     return new Promise((resolve) => {
@@ -130,7 +174,13 @@ export default function App() {
         return;
       }
       const img = new Image();
-      img.crossOrigin = 'anonymous';
+      if (
+        /^https?:\/\//i.test(src) &&
+        typeof window !== 'undefined' &&
+        !src.startsWith(window.location.origin)
+      ) {
+        img.crossOrigin = 'anonymous';
+      }
       img.onload = () => resolve(img);
       img.onerror = () => {
         console.warn('Could not load image:', src);
@@ -140,24 +190,152 @@ export default function App() {
     });
   }, []);
 
+  // Load local single-frame luxury form backdrop once
   useEffect(() => {
     let isCancelled = false;
-    Promise.all([
-      loadImage(beforeImgUrl),
-      loadImage(afterImgUrl),
-      loadImage(branding.logoUrl),
-    ]).then(([beforeImg, afterImg, logoImg]) => {
+    loadImage(SINGLE_FORM_BG).then((img) => {
       if (isCancelled) return;
-      beforeImgRef.current = beforeImg;
-      afterImgRef.current = afterImg;
+      refBgImgRef.current = img;
+      setMediaVersion((v) => v + 1);
+    });
+    return () => {
+      isCancelled = true;
+    };
+  }, [loadImage]);
+
+  // Load logo image when logoUrl changes
+  useEffect(() => {
+    let isCancelled = false;
+    loadImage(branding.logoUrl).then((logoImg) => {
+      if (isCancelled) return;
       logoImgRef.current = logoImg;
-      setImagesVersion((v) => v + 1);
+      setMediaVersion((v) => v + 1);
+    });
+    return () => {
+      isCancelled = true;
+    };
+  }, [branding.logoUrl, loadImage]);
+
+  // Synchronize slot media elements (images & HTMLVideoElements)
+  const slotSignature = slots.map((s) => `${s.mediaType}:${s.url}`).join('|');
+  useEffect(() => {
+    let isCancelled = false;
+
+    slots.forEach((slot, idx) => {
+      const key = `${slot.mediaType}:${slot.url}`;
+      if (loadedKeysRef.current[idx] === key && slotMediaRefs.current[idx]) {
+        return;
+      }
+
+      // Clean up previous video element at this slot if switching source
+      const prevEl = slotMediaRefs.current[idx];
+      if (typeof HTMLVideoElement !== 'undefined' && prevEl instanceof HTMLVideoElement) {
+        prevEl.pause();
+        prevEl.removeAttribute('src');
+        prevEl.load();
+      }
+
+      loadedKeysRef.current[idx] = key;
+
+      if (!slot.url) {
+        slotMediaRefs.current[idx] = null;
+        setMediaVersion((v) => v + 1);
+        return;
+      }
+
+      if (slot.mediaType === 'video') {
+        const video = document.createElement('video');
+        video.muted = true;
+        video.loop = true;
+        video.playsInline = true;
+        video.preload = 'auto';
+        if (
+          /^https?:\/\//i.test(slot.url) &&
+          typeof window !== 'undefined' &&
+          !slot.url.startsWith(window.location.origin)
+        ) {
+          video.crossOrigin = 'anonymous';
+        }
+
+        const syncDuration = () => {
+          if (isCancelled || loadedKeysRef.current[idx] !== key) return;
+          const dur =
+            Number.isFinite(video.duration) && video.duration > 0 ? video.duration : undefined;
+          if (dur !== undefined) {
+            setSlots((prev) =>
+              prev.map((item, sIdx) =>
+                sIdx === idx && item.url === slot.url && item.durationSec !== dur
+                  ? { ...item, durationSec: dur }
+                  : item
+              )
+            );
+          }
+        };
+
+        const handleReady = () => {
+          if (isCancelled || loadedKeysRef.current[idx] !== key) return;
+          slotMediaRefs.current[idx] = video;
+          syncDuration();
+          if (isVideoPlayingRef.current) {
+            video.play().catch(() => {
+              // Ignore autoplay rejection
+            });
+          }
+          setMediaVersion((v) => v + 1);
+        };
+
+        video.addEventListener('loadedmetadata', syncDuration);
+        video.addEventListener('durationchange', syncDuration);
+        video.addEventListener('loadeddata', handleReady, { once: true });
+        video.addEventListener('canplay', handleReady, { once: true });
+        video.addEventListener('error', () => {
+          if (isCancelled) return;
+          console.warn('Could not load video:', slot.url);
+        });
+
+        video.src = slot.url;
+        video.load();
+        slotMediaRefs.current[idx] = video;
+      } else {
+        loadImage(slot.url).then((img) => {
+          if (isCancelled || loadedKeysRef.current[idx] !== key) return;
+          slotMediaRefs.current[idx] = img;
+          setMediaVersion((v) => v + 1);
+        });
+      }
     });
 
     return () => {
       isCancelled = true;
     };
-  }, [beforeImgUrl, afterImgUrl, branding.logoUrl, loadImage]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotSignature, loadImage]);
+
+  // Revoke unused blob URLs and pause video elements on unmount
+  useEffect(() => {
+    const activeUrls = new Set(slots.map((s) => s.url));
+    createdBlobUrlsRef.current.forEach((blobUrl) => {
+      if (!activeUrls.has(blobUrl)) {
+        URL.revokeObjectURL(blobUrl);
+        createdBlobUrlsRef.current.delete(blobUrl);
+      }
+    });
+  }, [slots]);
+
+  useEffect(() => {
+    return () => {
+      slotMediaRefs.current.forEach((el) => {
+        if (typeof HTMLVideoElement !== 'undefined' && el instanceof HTMLVideoElement) {
+          el.pause();
+          el.removeAttribute('src');
+        }
+      });
+      createdBlobUrlsRef.current.forEach((blobUrl) => {
+        URL.revokeObjectURL(blobUrl);
+      });
+      createdBlobUrlsRef.current.clear();
+    };
+  }, []);
 
   // Auto-persist branding changes to localStorage (skip ephemeral blob URLs)
   useEffect(() => {
@@ -172,23 +350,33 @@ export default function App() {
     }
   }, [branding]);
 
+  const paintCanvas = useCallback(
+    (targetCanvas: HTMLCanvasElement, scaleMultiplier = 1) => {
+      renderSurgeryComparisonCanvas({
+        canvas: targetCanvas,
+        ratio: selectedRatio,
+        template: selectedTemplate,
+        beforeImg: slotMediaRefs.current[0] ?? null,
+        afterImg: slotMediaRefs.current[1] ?? null,
+        slotMedias: slotMediaRefs.current,
+        logoImg: logoImgRef.current,
+        refBgImg: refBgImgRef.current,
+        beforeAdj: slots[0].adj,
+        afterAdj: slots[1].adj,
+        slotAdjs: slots.map((s) => s.adj),
+        branding,
+        scaleMultiplier,
+      });
+    },
+    [selectedRatio, selectedTemplate, slots, branding]
+  );
+
   const triggerCanvasRender = useCallback(() => {
     if (!canvasRef.current) return;
     setIsRendering(true);
 
     try {
-      renderSurgeryComparisonCanvas({
-        canvas: canvasRef.current,
-        ratio: selectedRatio,
-        template: selectedTemplate,
-        beforeImg: beforeImgRef.current,
-        afterImg: afterImgRef.current,
-        logoImg: logoImgRef.current,
-        beforeAdj,
-        afterAdj,
-        branding,
-        scaleMultiplier: 1,
-      });
+      paintCanvas(canvasRef.current, 1);
 
       if (isExportModalOpen) {
         try {
@@ -200,27 +388,69 @@ export default function App() {
     } finally {
       setIsRendering(false);
     }
-  }, [selectedRatio, selectedTemplate, branding, beforeAdj, afterAdj, imagesVersion, mobileView, isExportModalOpen]);
+  }, [paintCanvas, mediaVersion, mobileView, isExportModalOpen]);
 
   useEffect(() => {
     triggerCanvasRender();
   }, [triggerCanvasRender]);
 
+  // Continuous ~30fps live animation loop while any active video slot is playing
+  useEffect(() => {
+    if (!hasActiveVideo || !isVideoPlaying || isExportModalOpen) return;
+
+    let rafId = 0;
+    let lastDrawTime = 0;
+
+    const loop = (now: number) => {
+      if (now - lastDrawTime >= 33) {
+        lastDrawTime = now;
+        if (canvasRef.current) {
+          paintCanvas(canvasRef.current, 1);
+        }
+      }
+      rafId = requestAnimationFrame(loop);
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [hasActiveVideo, isVideoPlaying, isExportModalOpen, paintCanvas]);
+
+  const handleToggleVideoPlay = useCallback(() => {
+    setIsVideoPlaying((prev) => {
+      const next = !prev;
+      slotMediaRefs.current.slice(0, activeSlotCount).forEach((el) => {
+        if (typeof HTMLVideoElement !== 'undefined' && el instanceof HTMLVideoElement) {
+          if (next) {
+            el.play().catch(() => {});
+          } else {
+            el.pause();
+          }
+        }
+      });
+      return next;
+    });
+  }, [activeSlotCount]);
+
+  const handleRestartVideos = useCallback(() => {
+    setIsVideoPlaying(true);
+    slotMediaRefs.current.slice(0, activeSlotCount).forEach((el) => {
+      if (typeof HTMLVideoElement !== 'undefined' && el instanceof HTMLVideoElement) {
+        try {
+          el.currentTime = 0;
+        } catch {
+          // Ignore seek errors before ready
+        }
+        el.play().catch(() => {});
+      }
+    });
+  }, [activeSlotCount]);
+
   const handleOpenExportModal = () => {
     if (canvasRef.current) {
       try {
-        renderSurgeryComparisonCanvas({
-          canvas: canvasRef.current,
-          ratio: selectedRatio,
-          template: selectedTemplate,
-          beforeImg: beforeImgRef.current,
-          afterImg: afterImgRef.current,
-          logoImg: logoImgRef.current,
-          beforeAdj,
-          afterAdj,
-          branding,
-          scaleMultiplier: 1,
-        });
+        paintCanvas(canvasRef.current, 1);
         setPreviewDataUrl(canvasRef.current.toDataURL('image/png'));
       } catch (e) {
         console.warn('Canvas export preview warning:', e);
@@ -229,33 +459,54 @@ export default function App() {
     setIsExportModalOpen(true);
   };
 
-  const handleChangeBeforeAdj = useCallback((patch: Partial<ImageAdjustments>) => {
-    setBeforeAdj((prev) => clampImageAdjustments(patch, prev));
+  const handleChangeSlotAdj = useCallback((slotIndex: number, patch: Partial<ImageAdjustments>) => {
+    setSlots((prev) =>
+      prev.map((slot, idx) =>
+        idx === slotIndex ? { ...slot, adj: clampImageAdjustments(patch, slot.adj) } : slot
+      )
+    );
   }, []);
 
-  const handleChangeAfterAdj = useCallback((patch: Partial<ImageAdjustments>) => {
-    setAfterAdj((prev) => clampImageAdjustments(patch, prev));
+  const handleResetSlotAdj = useCallback((slotIndex: number) => {
+    setSlots((prev) =>
+      prev.map((slot, idx) =>
+        idx === slotIndex ? { ...slot, adj: { ...DEFAULT_IMAGE_ADJUSTMENTS } } : slot
+      )
+    );
   }, []);
 
-  const handleResetBeforeAdj = useCallback(() => {
-    setBeforeAdj(DEFAULT_IMAGE_ADJUSTMENTS);
-  }, []);
-
-  const handleResetAfterAdj = useCallback(() => {
-    setAfterAdj(DEFAULT_IMAGE_ADJUSTMENTS);
-  }, []);
-
-  const handleUploadBefore = (file: File) => {
+  const handleUploadSlotMedia = useCallback((slotIndex: number, file: File) => {
+    const mediaType = detectFileMediaType(file);
     const url = URL.createObjectURL(file);
-    setBeforeImgUrl(url);
-    setBeforeAdj(DEFAULT_IMAGE_ADJUSTMENTS);
-  };
+    createdBlobUrlsRef.current.add(url);
 
-  const handleUploadAfter = (file: File) => {
-    const url = URL.createObjectURL(file);
-    setAfterImgUrl(url);
-    setAfterAdj(DEFAULT_IMAGE_ADJUSTMENTS);
-  };
+    setSlots((prev) =>
+      prev.map((slot, idx) =>
+        idx === slotIndex
+          ? {
+              url,
+              mediaType,
+              adj: { ...DEFAULT_IMAGE_ADJUSTMENTS },
+              durationSec: undefined,
+            }
+          : slot
+      )
+    );
+
+    if (mediaType === 'video') {
+      setIsVideoPlaying(true);
+    }
+  }, []);
+
+  const handleSwapSlots = useCallback((indexA: number, indexB: number) => {
+    setSlots((prev) => {
+      const next = [...prev];
+      const temp = next[indexA];
+      next[indexA] = next[indexB];
+      next[indexB] = temp;
+      return next;
+    });
+  }, []);
 
   const handleUploadLogo = (file: File) => {
     const reader = new FileReader();
@@ -266,16 +517,10 @@ export default function App() {
     };
     reader.onerror = () => {
       const url = URL.createObjectURL(file);
+      createdBlobUrlsRef.current.add(url);
       setBranding((prev) => ({ ...prev, logoUrl: url }));
     };
     reader.readAsDataURL(file);
-  };
-
-  const handleSwapImages = () => {
-    setBeforeImgUrl(afterImgUrl);
-    setAfterImgUrl(beforeImgUrl);
-    setBeforeAdj(afterAdj);
-    setAfterAdj(beforeAdj);
   };
 
   const handleSaveBranding = () => {
@@ -298,21 +543,59 @@ export default function App() {
     scaleMultiplier: number
   ): Promise<string | null> => {
     const offscreenCanvas = document.createElement('canvas');
+    paintCanvas(offscreenCanvas, scaleMultiplier);
+    return offscreenCanvas.toDataURL(format, quality);
+  };
 
-    renderSurgeryComparisonCanvas({
-      canvas: offscreenCanvas,
+  const handleExportVideo = async (
+    durationSec: number,
+    scaleMultiplier: number,
+    fps: number,
+    onProgress: (percent: number) => void,
+    signal: AbortSignal
+  ): Promise<ExportedVideoResult> => {
+    const videoElements = slotMediaRefs.current
+      .slice(0, activeSlotCount)
+      .filter(
+        (el): el is HTMLVideoElement =>
+          typeof HTMLVideoElement !== 'undefined' && el instanceof HTMLVideoElement
+      );
+
+    const fastRenderFrame = createFastVideoFrameRenderer({
       ratio: selectedRatio,
       template: selectedTemplate,
-      beforeImg: beforeImgRef.current,
-      afterImg: afterImgRef.current,
+      beforeImg: slotMediaRefs.current[0] ?? null,
+      afterImg: slotMediaRefs.current[1] ?? null,
+      slotMedias: slotMediaRefs.current,
       logoImg: logoImgRef.current,
-      beforeAdj,
-      afterAdj,
+      refBgImg: refBgImgRef.current,
+      beforeAdj: slots[0].adj,
+      afterAdj: slots[1].adj,
+      slotAdjs: slots.map((s) => s.adj),
       branding,
       scaleMultiplier,
     });
 
-    return offscreenCanvas.toDataURL(format, quality);
+    try {
+      return await exportCanvasVideo({
+        ratio: selectedRatio,
+        scaleMultiplier,
+        fps,
+        durationSec,
+        videoElements,
+        renderFrame: fastRenderFrame,
+        onProgress,
+        signal,
+      });
+    } finally {
+      if (isVideoPlayingRef.current) {
+        videoElements.forEach((v) => {
+          v.play().catch(() => {
+            // Ignore autoplay resume error
+          });
+        });
+      }
+    }
   };
 
   return (
@@ -323,6 +606,7 @@ export default function App() {
           onOpenExport={handleOpenExportModal}
           selectedRatio={selectedRatio}
           onSelectRatio={setSelectedRatio}
+          hasActiveVideo={hasActiveVideo}
         />
 
         {/* Mobile Switcher Bar */}
@@ -354,24 +638,19 @@ export default function App() {
 
       {/* 2. Main Workspace Layout */}
       <main className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden max-w-[1600px] w-full mx-auto">
-        {/* Left Side: Direct Unified Input Panel (Photos, Brand, Service, Hotline) */}
+        {/* Left Side: Direct Unified Input Panel (Media Slots, Brand, Service, Hotline) */}
         <aside
           className={`w-full lg:w-[440px] bg-slate-950/70 lg:border-r border-slate-800 flex-col shrink-0 lg:max-h-[calc(100vh-65px)] overflow-y-auto pb-8 lg:pb-0 ${
             mobileView === 'edit' ? 'flex' : 'hidden lg:flex'
           }`}
         >
           <UnifiedControlPanel
-            beforeImgUrl={beforeImgUrl}
-            afterImgUrl={afterImgUrl}
-            beforeAdj={beforeAdj}
-            afterAdj={afterAdj}
-            onChangeBeforeAdj={handleChangeBeforeAdj}
-            onChangeAfterAdj={handleChangeAfterAdj}
-            onResetBeforeAdj={handleResetBeforeAdj}
-            onResetAfterAdj={handleResetAfterAdj}
-            onUploadBefore={handleUploadBefore}
-            onUploadAfter={handleUploadAfter}
-            onSwapImages={handleSwapImages}
+            activeSlotCount={activeSlotCount}
+            slots={slots}
+            onUploadSlotMedia={handleUploadSlotMedia}
+            onChangeSlotAdj={handleChangeSlotAdj}
+            onResetSlotAdj={handleResetSlotAdj}
+            onSwapSlots={handleSwapSlots}
             branding={branding}
             onChangeBranding={(data) => setBranding((p) => ({ ...p, ...data }))}
             onUploadLogo={handleUploadLogo}
@@ -397,12 +676,14 @@ export default function App() {
             onOpenExport={handleOpenExportModal}
             onOpenCaptionAI={() => setIsCaptionModalOpen(true)}
             isRendering={isRendering}
-            beforeAdj={beforeAdj}
-            afterAdj={afterAdj}
-            onChangeBeforeAdj={handleChangeBeforeAdj}
-            onChangeAfterAdj={handleChangeAfterAdj}
-            onResetBeforeAdj={handleResetBeforeAdj}
-            onResetAfterAdj={handleResetAfterAdj}
+            activeSlotCount={activeSlotCount}
+            slots={slots}
+            onChangeSlotAdj={handleChangeSlotAdj}
+            onResetSlotAdj={handleResetSlotAdj}
+            hasActiveVideo={hasActiveVideo}
+            isVideoPlaying={isVideoPlaying}
+            onToggleVideoPlay={handleToggleVideoPlay}
+            onRestartVideos={handleRestartVideos}
           />
         </section>
       </main>
@@ -412,7 +693,11 @@ export default function App() {
         isOpen={isExportModalOpen}
         onClose={() => setIsExportModalOpen(false)}
         ratio={selectedRatio}
+        hasActiveVideo={hasActiveVideo}
+        activeVideoDurations={activeVideoDurations}
+        suggestedVideoDurationSec={suggestedVideoDurationSec}
         onExport={handleExportHighRes}
+        onExportVideo={handleExportVideo}
         previewDataUrl={previewDataUrl}
         onOpenCaptionAI={() => {
           setIsExportModalOpen(false);

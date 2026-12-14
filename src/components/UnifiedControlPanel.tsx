@@ -21,22 +21,25 @@ import {
   ArrowUp,
   ArrowDown,
   Sparkles,
+  Film,
 } from 'lucide-react';
-import { BrandingData, ImageAdjustments, TextAlignOption, TextFontFamily } from '../types';
+import {
+  BrandingData,
+  ImageAdjustments,
+  MediaSlotState,
+  SlotCount,
+  TextAlignOption,
+  TextFontFamily,
+} from '../types';
 import { POPULAR_PROCEDURES, TRUST_BADGES } from '../data/presets';
 
 interface UnifiedControlPanelProps {
-  beforeImgUrl: string;
-  afterImgUrl: string;
-  beforeAdj: ImageAdjustments;
-  afterAdj: ImageAdjustments;
-  onChangeBeforeAdj: (patch: Partial<ImageAdjustments>) => void;
-  onChangeAfterAdj: (patch: Partial<ImageAdjustments>) => void;
-  onResetBeforeAdj: () => void;
-  onResetAfterAdj: () => void;
-  onUploadBefore: (file: File) => void;
-  onUploadAfter: (file: File) => void;
-  onSwapImages: () => void;
+  activeSlotCount: SlotCount;
+  slots: MediaSlotState[];
+  onUploadSlotMedia: (slotIndex: number, file: File) => void;
+  onChangeSlotAdj: (slotIndex: number, patch: Partial<ImageAdjustments>) => void;
+  onResetSlotAdj: (slotIndex: number) => void;
+  onSwapSlots: (indexA: number, indexB: number) => void;
   branding: BrandingData;
   onChangeBranding: (data: Partial<BrandingData>) => void;
   onUploadLogo: (file: File) => void;
@@ -46,18 +49,15 @@ interface UnifiedControlPanelProps {
   onOpenCaptionAI?: () => void;
 }
 
+const SLOT_SHORT_NAMES = ['Khung 1', 'Khung 2', 'Khung 3', 'Khung 4'];
+
 export const UnifiedControlPanel: React.FC<UnifiedControlPanelProps> = ({
-  beforeImgUrl,
-  afterImgUrl,
-  beforeAdj,
-  afterAdj,
-  onChangeBeforeAdj,
-  onChangeAfterAdj,
-  onResetBeforeAdj,
-  onResetAfterAdj,
-  onUploadBefore,
-  onUploadAfter,
-  onSwapImages,
+  activeSlotCount,
+  slots,
+  onUploadSlotMedia,
+  onChangeSlotAdj,
+  onResetSlotAdj,
+  onSwapSlots,
   branding,
   onChangeBranding,
   onUploadLogo,
@@ -66,16 +66,18 @@ export const UnifiedControlPanel: React.FC<UnifiedControlPanelProps> = ({
   onGoToPreview,
   onOpenCaptionAI,
 }) => {
-  const beforeInputRef = useRef<HTMLInputElement>(null);
-  const afterInputRef = useRef<HTMLInputElement>(null);
+  const slotInputRefs = useRef<(HTMLInputElement | null)[]>([null, null, null, null]);
   const logoInputRef = useRef<HTMLInputElement>(null);
-  const [activePhotoSide, setActivePhotoSide] = useState<'before' | 'after'>('before');
+  const [selectedSlotIdx, setSelectedSlotIdx] = useState<number>(0);
 
-  const currentAdj = activePhotoSide === 'before' ? beforeAdj : afterAdj;
-  const updateCurrentAdj = activePhotoSide === 'before' ? onChangeBeforeAdj : onChangeAfterAdj;
-  const resetCurrentAdj = activePhotoSide === 'before' ? onResetBeforeAdj : onResetAfterAdj;
+  const safeSlotIdx = selectedSlotIdx < activeSlotCount ? selectedSlotIdx : 0;
+  const activeSlot = slots[safeSlotIdx] ?? slots[0];
+  const currentAdj = activeSlot.adj;
+  const updateCurrentAdj = (patch: Partial<ImageAdjustments>) => onChangeSlotAdj(safeSlotIdx, patch);
+  const resetCurrentAdj = () => onResetSlotAdj(safeSlotIdx);
   const isCurrentAdjusted =
     currentAdj.scale !== 1 || currentAdj.offsetX !== 0 || currentAdj.offsetY !== 0;
+  const activeHasVideo = slots.slice(0, activeSlotCount).some((s) => s.mediaType === 'video');
 
   const renderTypographyControls = (
     groupLabel: string,
@@ -148,114 +150,131 @@ export const UnifiedControlPanel: React.FC<UnifiedControlPanelProps> = ({
 
   return (
     <div className="space-y-4 p-3 sm:p-4 lg:p-5">
-      {/* 1. UPLOAD 2 IMAGES (BEFORE & AFTER) + POSITION & ZOOM */}
+      {/* 1. UPLOAD MEDIA SLOTS (2, 3, or 4 SLOTS — IMAGE OR VIDEO) + POSITION & ZOOM */}
       <div className="p-3.5 sm:p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-3">
-        <span className="text-xs font-bold text-white flex items-center justify-between pb-2 border-b border-slate-800">
-          <span className="flex items-center gap-1.5">
-            <ImageIcon className="w-3.5 h-3.5 text-amber-400" />
-            <span>Hình Ảnh Phẫu Thuật (Trước & Sau)</span>
+        <div className="text-xs font-bold text-white flex items-center justify-between pb-2 border-b border-slate-800 gap-2">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <ImageIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="truncate">
+              Ảnh &amp; Video ({activeSlotCount} Khung)
+            </span>
           </span>
-          <span className="text-[10px] text-emerald-400 font-medium flex items-center gap-1" title="Ảnh lưu trên RAM máy, không gửi lên mạng">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-            Xử lý nội bộ 100%
+          <span className="text-[10px] text-emerald-400 font-medium shrink-0">
+            Trộn Ảnh / Video tự do
           </span>
-        </span>
-
-        <div className="grid grid-cols-2 gap-3 relative">
-          {/* Upload Before */}
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-[11px] font-semibold text-slate-300">
-              <span>ẢNH TRƯỚC</span>
-            </div>
-            <div
-              onClick={() => beforeInputRef.current?.click()}
-              className="group relative h-32 rounded-xl border-2 border-dashed border-slate-700 bg-slate-950/80 hover:border-amber-400 cursor-pointer overflow-hidden transition-all flex flex-col items-center justify-center p-1 text-center"
-            >
-              {beforeImgUrl ? (
-                <img
-                  src={beforeImgUrl}
-                  alt="Trước phẫu thuật"
-                  className="w-full h-full object-cover rounded-lg group-hover:scale-105 transition-transform"
-                />
-              ) : (
-                <div className="space-y-1">
-                  <Upload className="w-5 h-5 mx-auto text-slate-400 group-hover:text-amber-400" />
-                  <span className="text-[11px] text-slate-400 block">Tải ảnh Trước</span>
-                </div>
-              )}
-              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-xl">
-                <span className="text-xs text-white font-semibold bg-black/70 px-2.5 py-1 rounded-lg">Đổi ảnh</span>
-              </div>
-              <input
-                ref={beforeInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) onUploadBefore(file);
-                  e.target.value = '';
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Swap Button */}
-          <button
-            type="button"
-            onClick={onSwapImages}
-            title="Đổi chỗ 2 ảnh Trước - Sau"
-            aria-label="Đổi vị trí hai ảnh Trước và Sau"
-            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-slate-800 border-2 border-amber-400 text-amber-300 hover:bg-slate-700 flex items-center justify-center shadow-xl transition-transform active:scale-90"
-          >
-            <ArrowLeftRight className="w-4 h-4" />
-          </button>
-
-          {/* Upload After */}
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-[11px] font-semibold text-slate-300">
-              <span>ẢNH SAU</span>
-            </div>
-            <div
-              onClick={() => afterInputRef.current?.click()}
-              className="group relative h-32 rounded-xl border-2 border-dashed border-slate-700 bg-slate-950/80 hover:border-amber-400 cursor-pointer overflow-hidden transition-all flex flex-col items-center justify-center p-1 text-center"
-            >
-              {afterImgUrl ? (
-                <img
-                  src={afterImgUrl}
-                  alt="Sau phẫu thuật"
-                  className="w-full h-full object-cover rounded-lg group-hover:scale-105 transition-transform"
-                />
-              ) : (
-                <div className="space-y-1">
-                  <Upload className="w-5 h-5 mx-auto text-slate-400 group-hover:text-amber-400" />
-                  <span className="text-[11px] text-slate-400 block">Tải ảnh Sau</span>
-                </div>
-              )}
-              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-xl">
-                <span className="text-xs text-white font-semibold bg-black/70 px-2.5 py-1 rounded-lg">Đổi ảnh</span>
-              </div>
-              <input
-                ref={afterInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) onUploadAfter(file);
-                  e.target.value = '';
-                }}
-              />
-            </div>
-          </div>
         </div>
 
-        {/* Photo Position & Zoom Controls */}
+        <div className={`grid gap-3 relative ${activeSlotCount === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+          {slots.slice(0, activeSlotCount).map((slot, idx) => {
+            const slotHeading =
+              activeSlotCount === 1
+                ? 'KHUNG 1 (HÌNH / VIDEO CHÍNH)'
+                : idx === 0
+                ? 'KHUNG 1 (TRƯỚC)'
+                : idx === 1
+                ? 'KHUNG 2 (SAU)'
+                : `KHUNG ${idx + 1}`;
+            const isVideo = slot.mediaType === 'video';
+            const isSelected = safeSlotIdx === idx;
+            return (
+              <div key={idx} className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300 gap-1">
+                  <span className="truncate">{slotHeading}</span>
+                  {isVideo && (
+                    <span className="text-[10px] font-bold text-amber-300 flex items-center gap-0.5 shrink-0">
+                      <Film className="w-3 h-3" />
+                      VIDEO
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Tải ảnh hoặc video cho ${slotHeading}`}
+                  onClick={() => {
+                    setSelectedSlotIdx(idx);
+                    slotInputRefs.current[idx]?.click();
+                  }}
+                  className={`group relative w-full h-28 sm:h-32 rounded-xl border-2 border-dashed bg-slate-950/80 hover:border-amber-400 cursor-pointer overflow-hidden transition-all flex flex-col items-center justify-center p-1 text-center ${
+                    isSelected ? 'border-amber-400/70' : 'border-slate-700'
+                  }`}
+                >
+                  {slot.url ? (
+                    isVideo ? (
+                      <video
+                        src={slot.url}
+                        muted
+                        loop
+                        autoPlay
+                        playsInline
+                        className="w-full h-full object-cover rounded-lg"
+                      />
+                    ) : (
+                      <img
+                        src={slot.url}
+                        alt={slotHeading}
+                        className="w-full h-full object-cover rounded-lg group-hover:scale-105 transition-transform"
+                      />
+                    )
+                  ) : (
+                    <div className="space-y-1">
+                      <Upload className="w-5 h-5 mx-auto text-slate-400 group-hover:text-amber-400" />
+                      <span className="text-[11px] text-slate-400 block">Ảnh / Video</span>
+                    </div>
+                  )}
+                  <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-xl">
+                    <span className="text-[11px] text-white font-semibold bg-black/75 px-2.5 py-1 rounded-lg">
+                      Chọn Ảnh / Video
+                    </span>
+                  </div>
+                </button>
+                <input
+                  ref={(el) => {
+                    slotInputRefs.current[idx] = el;
+                  }}
+                  type="file"
+                  accept="image/*,video/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      setSelectedSlotIdx(idx);
+                      onUploadSlotMedia(idx, file);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+            );
+          })}
+
+          {/* Swap Button for Slot 1 & 2 */}
+          {activeSlotCount === 2 && (
+            <button
+              type="button"
+              onClick={() => onSwapSlots(0, 1)}
+              title="Đổi chỗ 2 khung 1 - 2"
+              aria-label="Đổi vị trí hai khung Trước và Sau"
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-slate-800 border-2 border-amber-400 text-amber-300 hover:bg-slate-700 flex items-center justify-center shadow-xl transition-transform active:scale-90"
+            >
+              <ArrowLeftRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        <p className="text-[11px] text-slate-400 leading-relaxed">
+          {activeHasVideo
+            ? activeSlotCount === 1
+              ? 'Đang có Video trong khung — có thể bấm Xuất Video để tạo file MP4 chuyển động mượt.'
+              : 'Đang có Video trong khung — có thể ghép 1 bên Ảnh + 1 bên Video hoặc cả 2 bên Video, sau đó bấm Xuất Video.'
+            : 'Bấm vào từng ô để tải Ảnh hoặc Video (.mp4, .mov, .webm). Hỗ trợ trộn Ảnh & Video.'}
+        </p>
+
+        {/* Photo/Video Position & Zoom Controls */}
         <div className="pt-2.5 border-t border-slate-800/80 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-slate-200 flex items-center gap-1.5">
               <Move className="w-3.5 h-3.5 text-amber-400" />
-              <span>Chỉnh Vị Trí & Phóng To / Thu Nhỏ</span>
+              <span>Chỉnh Vị Trí &amp; Phóng To / Thu Nhỏ</span>
             </span>
 
             {isCurrentAdjusted && (
@@ -270,36 +289,43 @@ export const UnifiedControlPanel: React.FC<UnifiedControlPanelProps> = ({
             )}
           </div>
 
-          {/* Target photo switcher */}
-          <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-lg border border-slate-800">
-            <button
-              type="button"
-              onClick={() => setActivePhotoSide('before')}
-              className={`py-2 sm:py-1.5 px-2 rounded-md text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
-                activePhotoSide === 'before'
-                  ? 'bg-amber-400 text-slate-950 shadow-sm'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <span>Ảnh TRƯỚC</span>
-              <span className="text-[10px] opacity-80 font-mono">
-                {Math.round(beforeAdj.scale * 100)}%
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActivePhotoSide('after')}
-              className={`py-2 sm:py-1.5 px-2 rounded-md text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
-                activePhotoSide === 'after'
-                  ? 'bg-amber-400 text-slate-950 shadow-sm'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <span>Ảnh SAU</span>
-              <span className="text-[10px] opacity-80 font-mono">
-                {Math.round(afterAdj.scale * 100)}%
-              </span>
-            </button>
+          {/* Target slot switcher (1, 2, 3, or 4 tabs) */}
+          <div
+            className={`grid gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 ${
+              activeSlotCount === 1
+                ? 'grid-cols-1'
+                : activeSlotCount === 2
+                ? 'grid-cols-2'
+                : activeSlotCount === 3
+                ? 'grid-cols-3'
+                : 'grid-cols-4'
+            }`}
+          >
+            {Array.from({ length: activeSlotCount }, (_, idx) => {
+              const s = slots[idx];
+              const active = safeSlotIdx === idx;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setSelectedSlotIdx(idx)}
+                  className={`py-1.5 px-1 rounded-md text-[11px] font-semibold transition flex items-center justify-center ${
+                    activeSlotCount >= 3 ? 'flex-col sm:flex-row gap-0.5 sm:gap-1' : 'gap-1'
+                  } ${
+                    active
+                      ? 'bg-amber-400 text-slate-950 shadow-sm'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <span className="whitespace-nowrap">
+                    {activeSlotCount === 2 ? (idx === 0 ? 'Khung 1' : 'Khung 2') : SLOT_SHORT_NAMES[idx]}
+                  </span>
+                  <span className="text-[10px] opacity-80 font-mono">
+                    {Math.round((s?.adj.scale ?? 1) * 100)}%
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Zoom slider + buttons */}
@@ -505,42 +531,98 @@ export const UnifiedControlPanel: React.FC<UnifiedControlPanelProps> = ({
           ))}
         </div>
 
-        {/* Before, Center VS & After Labels */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-2 pt-1">
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-slate-400">Nhãn Ảnh TRƯỚC</label>
-            <input
-              type="text"
-              value={branding.beforeLabel}
-              onChange={(e) => onChangeBranding({ beforeLabel: e.target.value })}
-              placeholder="TRƯỚC PHẪU THUẬT"
-              className="w-full px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-sm sm:text-xs text-white focus:outline-none focus:border-amber-400"
-            />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="vs-label-input" className="text-[11px] font-medium text-slate-400">
-              Chữ Giữa 2 Ảnh
+        {/* Slot Labels (1, 2, 3, or 4 slots + VS label) */}
+        {activeSlotCount === 1 ? (
+          <div className="space-y-1 pt-1">
+            <label htmlFor="label-single-slot" className="text-[11px] font-medium text-slate-400">
+              Nhãn Trên Khung Ảnh (Để trống = ẩn)
             </label>
             <input
-              id="vs-label-input"
+              id="label-single-slot"
               type="text"
-              value={branding.vsLabel ?? 'VS'}
-              onChange={(e) => onChangeBranding({ vsLabel: e.target.value })}
-              placeholder="VS (trống = ẩn)"
-              className="w-full px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-sm sm:text-xs text-amber-300 font-semibold focus:outline-none focus:border-amber-400"
+              value={branding.singleLabel ?? ''}
+              onChange={(e) => onChangeBranding({ singleLabel: e.target.value })}
+              placeholder="VD: KẾT QUẢ THỰC TẾ · CHUẨN Y KHOA (trống = ẩn)"
+              className="w-full px-3 py-2 sm:py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-sm sm:text-xs text-white focus:outline-none focus:border-amber-400"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-slate-400">Nhãn Ảnh SAU</label>
-            <input
-              type="text"
-              value={branding.afterLabel}
-              onChange={(e) => onChangeBranding({ afterLabel: e.target.value })}
-              placeholder="SAU 10 NGÀY CẮT CHỈ"
-              className="w-full px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-sm sm:text-xs text-white focus:outline-none focus:border-amber-400"
-            />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-2 pt-1">
+            <div className="space-y-1">
+              <label htmlFor="label-slot-1" className="text-[11px] font-medium text-slate-400">
+                Nhãn Khung 1 (TRƯỚC)
+              </label>
+              <input
+                id="label-slot-1"
+                type="text"
+                value={branding.beforeLabel}
+                onChange={(e) => onChangeBranding({ beforeLabel: e.target.value })}
+                placeholder="TRƯỚC PHẪU THUẬT"
+                className="w-full px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-sm sm:text-xs text-white focus:outline-none focus:border-amber-400"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="vs-label-input" className="text-[11px] font-medium text-slate-400">
+                Chữ Giữa Ảnh
+              </label>
+              <input
+                id="vs-label-input"
+                type="text"
+                value={branding.vsLabel ?? 'VS'}
+                onChange={(e) => onChangeBranding({ vsLabel: e.target.value })}
+                placeholder="VS (trống = ẩn)"
+                className="w-full px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-sm sm:text-xs text-amber-300 font-semibold focus:outline-none focus:border-amber-400"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="label-slot-2" className="text-[11px] font-medium text-slate-400">
+                Nhãn Khung 2 (SAU)
+              </label>
+              <input
+                id="label-slot-2"
+                type="text"
+                value={branding.afterLabel}
+                onChange={(e) => onChangeBranding({ afterLabel: e.target.value })}
+                placeholder="SAU 10 NGÀY CẮT CHỈ"
+                className="w-full px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-sm sm:text-xs text-white focus:outline-none focus:border-amber-400"
+              />
+            </div>
           </div>
-        </div>
+        )}
+
+        {activeSlotCount >= 3 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-2">
+            <div className="space-y-1">
+              <label htmlFor="label-slot-3" className="text-[11px] font-medium text-slate-400">
+                Nhãn Khung 3
+              </label>
+              <input
+                id="label-slot-3"
+                type="text"
+                value={branding.slot3Label ?? 'GÓC NGHIÊNG HOÀN THIỆN'}
+                onChange={(e) => onChangeBranding({ slot3Label: e.target.value })}
+                placeholder="GÓC NGHIÊNG HOÀN THIỆN"
+                className="w-full px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-sm sm:text-xs text-white focus:outline-none focus:border-amber-400"
+              />
+            </div>
+
+            {activeSlotCount === 4 && (
+              <div className="space-y-1">
+                <label htmlFor="label-slot-4" className="text-[11px] font-medium text-slate-400">
+                  Nhãn Khung 4
+                </label>
+                <input
+                  id="label-slot-4"
+                  type="text"
+                  value={branding.slot4Label ?? 'SAU 1 THÁNG ỔN ĐỊNH'}
+                  onChange={(e) => onChangeBranding({ slot4Label: e.target.value })}
+                  placeholder="SAU 1 THÁNG ỔN ĐỊNH"
+                  className="w-full px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-sm sm:text-xs text-white focus:outline-none focus:border-amber-400"
+                />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 3. BRAND & LOGO & DOCTOR */}
@@ -775,6 +857,157 @@ export const UnifiedControlPanel: React.FC<UnifiedControlPanelProps> = ({
               />
             </div>
           )}
+        </div>
+
+        {/* Sticker / Nhãn dán management */}
+        <div className="pt-3 border-t border-slate-800 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+              <span>🏷️ Bộ Sticker & Nhãn Dán Đáng Yêu</span>
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-medium text-slate-400">Chọn sticker che nhạy cảm & làm đẹp:</span>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                '🌸 Hoa hồng',
+                '💖 Trái tim',
+                '⭐ Ngôi sao',
+                '🎀 Nơ xinh',
+                '🧸 Gấu bông',
+                '🛡️ Che bảo mật',
+                '✨ Tỏa sáng',
+                '🦋 Bướm xinh',
+                '👑 Vương miện',
+                '💎 Chuẩn Y Khoa',
+                '🔥 Ưu Đãi Sốc',
+                '⭐ ĐỘC QUYỀN',
+              ].map((presetText) => (
+                <button
+                  key={presetText}
+                  type="button"
+                  onClick={() => {
+                    const current = branding.stickers ?? [];
+                    const isIconOnly = presetText.includes(' ');
+                    const newSticker = {
+                      id: 'stk_' + Math.random().toString(36).slice(2, 8),
+                      type: 'badge' as const,
+                      text: presetText,
+                      xPercent: 50 + (current.length * 5 - 10),
+                      yPercent: 30 + (current.length * 8),
+                      scale: 1.0,
+                      rotation: 0,
+                      bgColor: presetText.startsWith('🛡️') ? 'rgba(15, 23, 42, 0.92)' : '#D4AF37',
+                      textColor: presetText.startsWith('🛡️') ? '#FFFFFF' : '#090D16',
+                    };
+                    onChangeBranding({ stickers: [...current, newSticker] });
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-amber-500/20 border border-slate-700 hover:border-amber-400 text-[11px] text-amber-300 transition"
+                >
+                  + {presetText}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-1">
+            {(branding.stickers ?? []).map((stk) => (
+              <div key={stk.id} className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={stk.text}
+                    onChange={(e) => {
+                      const updated = (branding.stickers ?? []).map((s) =>
+                        s.id === stk.id ? { ...s, text: e.target.value } : s
+                      );
+                      onChangeBranding({ stickers: updated });
+                    }}
+                    placeholder="Nhập nội dung sticker..."
+                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const updated = (branding.stickers ?? []).filter((s) => s.id !== stk.id);
+                      onChangeBranding({ stickers: updated });
+                    }}
+                    className="px-2 py-1.5 rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 text-xs"
+                    title="Xóa sticker"
+                  >
+                    🗑️
+                  </button>
+                </div>
+
+                <div className="space-y-1 text-[11px] text-slate-400">
+                  <div className="flex justify-between items-center">
+                    <span>Phóng to / Thu nhỏ (Kích thước):</span>
+                    <span className="text-amber-300 font-mono font-bold">{Math.round((stk.scale ?? 1) * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={2.5}
+                    step={0.1}
+                    value={stk.scale ?? 1}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      const updated = (branding.stickers ?? []).map((s) =>
+                        s.id === stk.id ? { ...s, scale: val } : s
+                      );
+                      onChangeBranding({ stickers: updated });
+                    }}
+                    className="w-full accent-amber-400"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-400">
+                  <div className="space-y-1">
+                    <div className="flex justify-between">
+                      <span>Vị trí X: {Math.round(stk.xPercent)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={10}
+                      max={90}
+                      value={stk.xPercent}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        const updated = (branding.stickers ?? []).map((s) =>
+                          s.id === stk.id ? { ...s, xPercent: val } : s
+                        );
+                        onChangeBranding({ stickers: updated });
+                      }}
+                      className="w-full accent-amber-400"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex justify-between">
+                      <span>Vị trí Y: {Math.round(stk.yPercent)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={10}
+                      max={90}
+                      value={stk.yPercent}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        const updated = (branding.stickers ?? []).map((s) =>
+                          s.id === stk.id ? { ...s, yPercent: val } : s
+                        );
+                        onChangeBranding({ stickers: updated });
+                      }}
+                      className="w-full accent-amber-400"
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+            {(!branding.stickers || branding.stickers.length === 0) && (
+              <p className="text-[11px] text-slate-500 italic">Chưa có sticker nào. Nhấp chọn các mẫu phía trên để thêm nhãn dán.</p>
+            )}
+          </div>
         </div>
       </div>
 

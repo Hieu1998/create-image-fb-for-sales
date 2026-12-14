@@ -5,6 +5,7 @@ import {
   buildCaptionPrompt,
   parseGeneratedCaptionsResponse,
   formatCaptionForCopy,
+  generateOfflineCaptions,
 } from './captionHelpers';
 
 test('CAPTION_TONE_OPTIONS includes 4 cosmetic surgery caption styles', () => {
@@ -97,4 +98,32 @@ test('formatCaptionForCopy combines hook, body, and optional hashtags cleanly', 
     false
   );
   assert.equal(withoutTags, 'Mở đầu thu hút\n\nNội dung chi tiết');
+});
+
+test('generateOfflineCaptions creates 3 captions locally for every tone with/without clinic info', () => {
+  for (const tone of ['medical_expert', 'luxury_trust', 'concise_inbox', 'storytelling'] as const) {
+    const withClinic = generateOfflineCaptions({
+      serviceName: 'Nâng mũi cấu trúc S-Line',
+      tone,
+      extraNotes: 'Hồi phục sau 10 ngày',
+      includeClinicInfo: true,
+      clinicInfo: {
+        brandName: 'BV Đa Khoa Hải Vân',
+        doctorName: 'BS CKII Hùng',
+        hotline: '0988.123.456',
+      },
+    });
+    assert.equal(withClinic.length, 3);
+    assert.ok(withClinic.every((c) => c.hook.length > 5 && c.body.includes('0988.123.456')));
+    assert.ok(withClinic[0].hashtags.every((t) => t.startsWith('#')));
+
+    const withoutClinic = generateOfflineCaptions({
+      serviceName: 'Cắt mí trên',
+      tone,
+      includeClinicInfo: false,
+      clinicInfo: { hotline: '0988.123.456' },
+    });
+    assert.equal(withoutClinic.length, 3);
+    assert.ok(withoutClinic.every((c) => !c.body.includes('0988.123.456')));
+  }
 });

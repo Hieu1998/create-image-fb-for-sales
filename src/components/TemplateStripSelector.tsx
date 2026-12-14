@@ -1,20 +1,227 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Check, Sparkles } from 'lucide-react';
-import { TemplateDefinition, TemplateId } from '../types';
+import { SlotCount, TemplateDefinition, TemplateId } from '../types';
 import { TEMPLATES } from '../data/templates';
-import { isMinimalOnlyTemplate } from '../utils/templateHelpers';
+import { getTemplateSlotCount, isMinimalOnlyTemplate } from '../utils/templateHelpers';
 
 interface TemplateStripSelectorProps {
   selectedTemplateId: TemplateId;
   onSelectTemplate: (template: TemplateDefinition) => void;
 }
 
+type SlotFilter = 'all' | SlotCount;
+
 export const TemplateStripSelector: React.FC<TemplateStripSelectorProps> = ({
   selectedTemplateId,
   onSelectTemplate,
 }) => {
+  const [slotFilter, setSlotFilter] = useState<SlotFilter>('all');
+
+  const filteredTemplates =
+    slotFilter === 'all'
+      ? TEMPLATES
+      : TEMPLATES.filter((t) => getTemplateSlotCount(t.id) === slotFilter);
+
   const renderMiniMockup = (template: TemplateDefinition) => {
     const id = template.id;
+
+    if (
+      id === 'single_royal_navy_silk' ||
+      id === 'dual_royal_navy_silk' ||
+      id === 'royal_navy_silk_exact'
+    ) {
+      const isDual = id === 'dual_royal_navy_silk' || id === 'royal_navy_silk_exact';
+      return (
+        <div
+          className="w-full h-14 rounded-lg overflow-hidden relative flex flex-col items-center justify-between p-1 mb-2 border border-amber-400/75"
+          style={{
+            background: 'linear-gradient(135deg, #FAF6EC 0%, #FAF6EC 68%, #0B213E 68%, #0B213E 100%)',
+          }}
+        >
+          <div className="w-12 h-2 rounded-b-sm bg-[#0B213E] border-b border-x border-amber-400/80" />
+          <div className="w-full flex items-center justify-center gap-1 px-1">
+            {isDual ? (
+              <>
+                <div className="flex-1 h-6 rounded-[3px] bg-slate-700/90 border border-amber-400 shadow flex items-center justify-center text-[7px] text-amber-200 font-bold">1</div>
+                <div className="flex-1 h-6 rounded-[3px] bg-slate-700/90 border border-amber-400 shadow flex items-center justify-center text-[7px] text-amber-200 font-bold">2</div>
+              </>
+            ) : (
+              <div className="w-8 h-6 rounded-[3px] bg-slate-700/90 border border-amber-400 shadow flex items-center justify-center text-[7px] text-amber-200 font-bold">
+                1
+              </div>
+            )}
+          </div>
+          <div className="w-14 h-2 rounded-t-sm bg-[#0B213E] border-t border-x border-amber-400/80" />
+        </div>
+      );
+    }
+
+    if (id === 'triptych_luxury_gold') {
+      return (
+        <div
+          className="w-full h-14 rounded-lg overflow-hidden relative flex flex-col justify-between p-1.5 mb-2 border border-amber-400/50"
+          style={{ backgroundColor: template.bgColor }}
+        >
+          <div className="flex items-center justify-between">
+            <div className="w-2 h-2 rounded-full bg-amber-400" />
+            <div className="h-1 w-8 bg-white/25 rounded" />
+          </div>
+          <div className="flex-1 flex items-center gap-0.5 my-1">
+            {['1', '2', '3'].map((n, idx) => (
+              <div
+                key={n}
+                className={`flex-1 h-full rounded-[2px] flex items-center justify-center text-[7px] font-bold border ${
+                  idx === 2
+                    ? 'bg-slate-700/90 border-amber-400/60 text-amber-200'
+                    : 'bg-slate-800/90 border-amber-400/20 text-slate-300'
+                }`}
+              >
+                {n}
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center justify-between">
+            <div className="h-1 w-10 bg-white/25 rounded" />
+            <div className="h-1.5 w-4 rounded-full bg-amber-400" />
+          </div>
+        </div>
+      );
+    }
+
+    if (id === 'triptych_editorial_hero') {
+      return (
+        <div
+          className="w-full h-14 rounded-lg overflow-hidden relative flex flex-col justify-between p-1.5 mb-2 border border-amber-400/60"
+          style={{ backgroundColor: template.bgColor }}
+        >
+          <div className="flex-1 flex items-stretch gap-1">
+            <div className="w-[44%] flex flex-col gap-0.5">
+              <div className="flex-1 bg-slate-800/90 rounded-[2px] border border-amber-400/25 flex items-center justify-center text-[6px] text-slate-300 font-bold">
+                1
+              </div>
+              <div className="flex-1 bg-slate-800/90 rounded-[2px] border border-amber-400/25 flex items-center justify-center text-[6px] text-slate-300 font-bold">
+                2
+              </div>
+            </div>
+            <div className="flex-1 bg-slate-700/90 rounded-[2px] border border-amber-400/70 flex items-center justify-center text-[7px] text-amber-200 font-bold">
+              3
+            </div>
+          </div>
+          <div className="flex items-center justify-center pt-1">
+            <div className="h-1.5 w-14 rounded-sm border border-amber-400 bg-amber-500/20" />
+          </div>
+        </div>
+      );
+    }
+
+    if (id === 'triptych_silk_ivory') {
+      return (
+        <div
+          className="w-full h-14 rounded-lg overflow-hidden relative flex flex-col justify-between p-1.5 mb-2 border border-rose-200/60"
+          style={{ backgroundColor: template.bgColor }}
+        >
+          <div className="flex-1 flex items-center gap-1">
+            {['1', '2', '3'].map((n, idx) => (
+              <div
+                key={n}
+                className={`flex-1 h-full rounded flex items-center justify-center text-[7px] font-bold ${
+                  idx === 2 ? 'bg-[#D1B8B8] text-stone-900' : 'bg-[#DED5CB] text-stone-700'
+                }`}
+              >
+                {n}
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center justify-center pt-1">
+            <div className="h-2 w-14 rounded-full bg-[#1E181A] border border-rose-300/60" />
+          </div>
+        </div>
+      );
+    }
+
+    if (id === 'quad_luxury_gold') {
+      return (
+        <div
+          className="w-full h-14 rounded-lg overflow-hidden relative flex flex-col justify-between p-1.5 mb-2 border border-amber-400/60"
+          style={{ backgroundColor: template.bgColor }}
+        >
+          <div className="flex items-center justify-between">
+            <div className="w-2 h-2 rounded-full bg-amber-400" />
+            <div className="h-1 w-8 bg-white/25 rounded" />
+          </div>
+          <div className="flex-1 grid grid-cols-2 grid-rows-2 gap-0.5 my-0.5">
+            {['1', '2', '3', '4'].map((n, idx) => (
+              <div
+                key={n}
+                className={`rounded-[2px] flex items-center justify-center text-[6px] font-bold border ${
+                  idx === 3 || idx === 1
+                    ? 'bg-slate-700/90 border-amber-400/50 text-amber-200'
+                    : 'bg-slate-800/90 border-amber-400/20 text-slate-300'
+                }`}
+              >
+                {n}
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center justify-between">
+            <div className="h-1 w-10 bg-white/25 rounded" />
+            <div className="h-1.5 w-4 rounded-full bg-amber-400" />
+          </div>
+        </div>
+      );
+    }
+
+    if (id === 'quad_minimal_zalo') {
+      return (
+        <div
+          className="w-full h-14 rounded-lg overflow-hidden relative flex flex-col justify-between p-1.5 mb-2 border border-amber-400/70"
+          style={{ backgroundColor: template.bgColor }}
+        >
+          <div className="flex-1 grid grid-cols-2 grid-rows-2 gap-1">
+            {['1', '2', '3', '4'].map((n, idx) => (
+              <div
+                key={n}
+                className={`rounded-[2px] flex items-center justify-center text-[6px] font-bold border ${
+                  idx === 3 || idx === 1
+                    ? 'bg-slate-700/90 border-amber-400/60 text-amber-200'
+                    : 'bg-slate-800/90 border-amber-400/25 text-slate-300'
+                }`}
+              >
+                {n}
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center justify-center pt-1">
+            <div className="h-2 w-14 rounded-sm border border-amber-400 bg-amber-500/20" />
+          </div>
+        </div>
+      );
+    }
+
+    if (id === 'quad_clinical_strip') {
+      return (
+        <div
+          className="w-full h-14 rounded-lg overflow-hidden relative flex flex-col justify-between p-1.5 mb-2 border border-rose-200/70"
+          style={{ backgroundColor: template.bgColor }}
+        >
+          <div className="flex-1 grid grid-cols-2 grid-rows-2 gap-1">
+            {['1', '2', '3', '4'].map((n, idx) => (
+              <div
+                key={n}
+                className={`rounded-[3px] flex items-center justify-center text-[6px] font-bold ${
+                  idx === 3 || idx === 1 ? 'bg-[#D1B8B8] text-stone-900' : 'bg-[#DED5CB] text-stone-700'
+                }`}
+              >
+                {n}
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center justify-center pt-1">
+            <div className="h-2 w-14 rounded-full bg-[#1E181A] border border-rose-300/60" />
+          </div>
+        </div>
+      );
+    }
 
     if (id === 'minimal_luxe_gold') {
       return (
@@ -73,10 +280,7 @@ export const TemplateStripSelector: React.FC<TemplateStripSelectorProps> = ({
               S
             </div>
           </div>
-          {/* Diagonal Prism Line */}
-          <div
-            className="absolute inset-y-[-4px] left-1/2 w-[2px] -translate-x-1/2 rotate-12 bg-gradient-to-b from-white via-pink-400 to-violet-400 shadow"
-          />
+          <div className="absolute inset-y-[-4px] left-1/2 w-[2px] -translate-x-1/2 rotate-12 bg-gradient-to-b from-white via-pink-400 to-violet-400 shadow" />
           <div className="absolute bottom-1 left-1/2 -translate-x-1/2 h-2.5 w-14 rounded-full bg-slate-950/85 border border-pink-300/70" />
         </div>
       );
@@ -181,19 +385,52 @@ export const TemplateStripSelector: React.FC<TemplateStripSelectorProps> = ({
 
   return (
     <div className="w-full max-w-xl space-y-2">
-      <div className="flex items-center justify-between text-xs text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
         <span className="font-semibold flex items-center gap-1.5 text-white">
           <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           <span>Đổi Khung Mẫu Ngay:</span>
         </span>
-        <span className="text-[11px] text-slate-400 shrink-0">{TEMPLATES.length} Mẫu Thiết Kế</span>
+
+        {/* Functional Slot Count Filter Tabs */}
+        <div
+          role="group"
+          aria-label="Lọc khung mẫu theo số hình"
+          className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-900 border border-slate-800"
+        >
+          {(
+            [
+              { id: 'all', label: 'Tất cả' },
+              { id: 1, label: '1 Khung' },
+              { id: 2, label: '2 Khung' },
+              { id: 3, label: '3 Khung' },
+              { id: 4, label: '4 Khung' },
+            ] as { id: SlotFilter; label: string }[]
+          ).map((tab) => {
+            const active = slotFilter === tab.id;
+            return (
+              <button
+                key={String(tab.id)}
+                type="button"
+                onClick={() => setSlotFilter(tab.id)}
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold transition whitespace-nowrap ${
+                  active
+                    ? 'bg-amber-400 text-slate-950 shadow-sm'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Horizontal Scrollable Strip of Templates */}
       <div className="flex items-center gap-2.5 overflow-x-auto pb-2 pt-1 snap-x snap-mandatory">
-        {TEMPLATES.map((template) => {
+        {filteredTemplates.map((template) => {
           const isSelected = template.id === selectedTemplateId;
           const isMinimal = isMinimalOnlyTemplate(template.id);
+          const count = getTemplateSlotCount(template.id);
           return (
             <button
               key={template.id}
@@ -207,7 +444,6 @@ export const TemplateStripSelector: React.FC<TemplateStripSelectorProps> = ({
             >
               {renderMiniMockup(template)}
 
-              {/* Template title & checkmark */}
               <div className="flex items-center justify-between gap-1">
                 <span
                   className={`text-[11px] font-bold truncate block ${
@@ -226,7 +462,7 @@ export const TemplateStripSelector: React.FC<TemplateStripSelectorProps> = ({
               <div className="flex items-center gap-1 text-[10px] text-slate-400 mt-1 whitespace-nowrap truncate">
                 <span style={{ color: template.primaryColor }}>●</span>
                 <span className="truncate">
-                  {template.category} · {isMinimal ? 'Ảnh + Zalo' : 'Đầy đủ'}
+                  {count} Khung · {isMinimal ? 'Ảnh + Zalo' : 'Đầy đủ'}
                 </span>
               </div>
             </button>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download } from 'lucide-react';
+import { Download, Film } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 import { FacebookRatio } from '../types';
 import { RatioSelector } from './RatioSelector';
@@ -8,12 +8,14 @@ interface TopBarProps {
   onOpenExport: () => void;
   selectedRatio: FacebookRatio;
   onSelectRatio: (ratio: FacebookRatio) => void;
+  hasActiveVideo?: boolean;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
   onOpenExport,
   selectedRatio,
   onSelectRatio,
+  hasActiveVideo = false,
 }) => {
   return (
     <header className="flex items-center justify-between gap-2 sm:gap-6 px-3 sm:px-6 py-2.5 sm:py-3.5 border-b border-slate-800 bg-slate-950/95 backdrop-blur-md">
@@ -48,9 +50,11 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onOpenExport}
           className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 text-xs font-semibold text-slate-950 bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500 rounded-lg hover:brightness-105 active:scale-95 transition-all shadow-md shadow-amber-500/20 whitespace-nowrap shrink-0"
         >
-          <Download className="w-3.5 h-3.5" />
-          <span className="sm:hidden">Xuất Ảnh</span>
-          <span className="hidden sm:inline">Xuất Ảnh Facebook HD</span>
+          {hasActiveVideo ? <Film className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+          <span className="sm:hidden">{hasActiveVideo ? 'Xuất Video' : 'Xuất Ảnh'}</span>
+          <span className="hidden sm:inline">
+            {hasActiveVideo ? 'Xuất Video Facebook' : 'Xuất Ảnh Facebook HD'}
+          </span>
         </button>
       </div>
     </header>

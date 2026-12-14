@@ -165,3 +165,165 @@ export function formatCaptionForCopy(
   }
   return sections.join('\n\n');
 }
+
+function normalizeHashtagToken(raw: string): string {
+  const ascii = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .replace(/[^a-zA-Z0-9]+/g, '');
+  return ascii ? `#${ascii}` : '';
+}
+
+function buildOfflineContactBlock(req: CaptionGenerateRequest): string {
+  if (!req.includeClinicInfo) {
+    return '📩 Nhắn tin trực tiếp để được bác sĩ tư vấn dáng hài hòa và báo chi phí trọn gói.';
+  }
+  const clinic = req.clinicInfo ?? {};
+  const lines: string[] = [];
+  if (clinic.brandName?.trim()) lines.push(`🏥 ${clinic.brandName.trim()}`);
+  if (clinic.doctorName?.trim()) {
+    const title = clinic.doctorTitle?.trim() ? ` (${clinic.doctorTitle.trim()})` : '';
+    lines.push(`👨‍⚕️ Thực hiện: ${clinic.doctorName.trim()}${title}`);
+  }
+  if (clinic.hotline?.trim()) {
+    const label = clinic.hotlineLabel?.trim() || 'Tư vấn / Zalo';
+    lines.push(`📞 ${label}: ${clinic.hotline.trim()}`);
+  }
+  if (clinic.address?.trim()) lines.push(`📍 Địa chỉ: ${clinic.address.trim()}`);
+  return lines.length > 0
+    ? lines.join('\n')
+    : '📩 Nhắn tin ngay để đặt lịch thăm khám cùng bác sĩ chuyên khoa.';
+}
+
+/**
+ * Generates 3 tailored Vietnamese Facebook captions completely offline without needing Internet/API access.
+ */
+export function generateOfflineCaptions(req: CaptionGenerateRequest): GeneratedCaptionItem[] {
+  const service = (req.serviceName || 'Phẫu thuật thẩm mỹ').trim();
+  const extra = (req.extraNotes || '').trim();
+  const subtitle = (req.serviceSubtitle || '').trim();
+  const detailLine = extra
+    ? `✨ Điểm nhấn ca thực hiện: ${extra}.`
+    : subtitle
+    ? `✨ ${subtitle}.`
+    : '✨ Kết quả cân đối, tự nhiên và hài hòa với đường nét khuôn mặt.';
+  const contactBlock = buildOfflineContactBlock(req);
+
+  const rawServiceTag = normalizeHashtagToken(service.split(/\s+/).slice(0, 3).join(' '));
+  const brandTag =
+    req.includeClinicInfo && req.clinicInfo?.brandName
+      ? normalizeHashtagToken(req.clinicInfo.brandName.split(/\s+/).slice(0, 3).join(' '))
+      : '';
+  const hashtags = Array.from(
+    new Set(
+      [rawServiceTag || '#PhauThuatThamMy', '#ThamMyAnToan', '#TruocVaSau', '#ChuanYKhoa', brandTag]
+        .filter(Boolean)
+    )
+  );
+
+  if (req.tone === 'concise_inbox') {
+    return [
+      {
+        id: 'caption-1',
+        styleLabel: 'Mẫu 1 · Ngắn gọn Chốt Zalo',
+        hook: `✨ KẾT QUẢ ${service.toUpperCase()} — THAY ĐỔI RÕ NÉT CHỈ SAU 1 LẦN THỰC HIỆN`,
+        body: `${detailLine}\n\n👉 Khách hàng hài lòng với form dáng tự nhiên, hạn chế sưng nề.\n\n${contactBlock}`,
+        hashtags,
+      },
+      {
+        id: 'caption-2',
+        styleLabel: 'Mẫu 2 · So sánh Trước & Sau',
+        hook: `📌 Nhìn lại sự khác biệt Trước & Sau khi thực hiện ${service}:`,
+        body: `• Thiết kế chuẩn tỷ lệ khuôn mặt\n• ${extra || 'Quy trình vô khuẩn, hồi phục nhẹ nhàng'}\n\n${contactBlock}`,
+        hashtags,
+      },
+      {
+        id: 'caption-3',
+        styleLabel: 'Mẫu 3 · Mời Tư Vấn Trực Tiếp',
+        hook: `💬 Đang tìm hiểu ${service}? Xem ngay hình ảnh thực tế tại phòng khám!`,
+        body: `${detailLine}\n\nInbox hoặc kết bạn Zalo để bác sĩ đánh giá trực tiếp tình trạng cho bạn.\n\n${contactBlock}`,
+        hashtags,
+      },
+    ];
+  }
+
+  if (req.tone === 'luxury_trust') {
+    return [
+      {
+        id: 'caption-1',
+        styleLabel: 'Mẫu 1 · Tôn Vinh Đường Nét',
+        hook: `💎 ${service} — Nghệ thuật kiến tạo vẻ đẹp hài hòa & thanh thoát`,
+        body: `Mỗi gương mặt mang một nét riêng biệt. Với kỹ thuật ${service}, bác sĩ tinh chỉnh từng milimet để giữ trọn thần thái tự nhiên nhưng sắc nét hơn.\n${detailLine}\n\n${contactBlock}`,
+        hashtags,
+      },
+      {
+        id: 'caption-2',
+        styleLabel: 'Mẫu 2 · Chuẩn Mực Cao Cấp',
+        hook: `✨ Sự thay đổi tinh tế tạo nên phong thái tự tin dài lâu`,
+        body: `Không chạy theo khuôn mẫu rập khuôn — phác đồ ${service} được cá nhân hóa theo cấu trúc giải phẫu của từng khách hàng.\n${detailLine}\n\n${contactBlock}`,
+        hashtags,
+      },
+      {
+        id: 'caption-3',
+        styleLabel: 'Mẫu 3 · Trải Nghiệm Chăm Sóc VIP',
+        hook: `🌟 Hình ảnh Trước & Sau thực tế: ${service}`,
+        body: `Sự hài lòng của khách hàng chính là thước đo uy tín.\n${detailLine}\n\n${contactBlock}`,
+        hashtags,
+      },
+    ];
+  }
+
+  if (req.tone === 'storytelling') {
+    return [
+      {
+        id: 'caption-1',
+        styleLabel: 'Mẫu 1 · Hành Trình Tự Tin',
+        hook: `💐 Từ sự e ngại khuyết điểm đến nụ cười rạng rỡ với ${service}`,
+        body: `Khách hàng tìm đến mong muốn cải thiện đường nét nhưng vẫn giữ sự mềm mại tự nhiên. Sau quá trình thăm khám kỹ lưỡng và thực hiện ${service}, kết quả đạt được thật sự xứng đáng.\n${detailLine}\n\n${contactBlock}`,
+        hashtags,
+      },
+      {
+        id: 'caption-2',
+        styleLabel: 'Mẫu 2 · Chia Sẻ Thực Tế',
+        hook: `📸 Ghi lại khoảnh khắc thay đổi ấn tượng của khách hàng sau ${service}`,
+        body: `Nhẹ nhàng trong từng thao tác để hành trình làm đẹp trở thành trải nghiệm an tâm nhất.\n${detailLine}\n\n${contactBlock}`,
+        hashtags,
+      },
+      {
+        id: 'caption-3',
+        styleLabel: 'Mẫu 3 · Đồng Hành Cùng Bác Sĩ',
+        hook: `✨ Chọn đúng bác sĩ ngay từ đầu — An tâm trọn hành trình ${service}`,
+        body: `Mỗi ca phẫu thuật thành công là sự kết hợp giữa lắng nghe mong muốn và chỉ định chuyên môn chuẩn xác.\n${detailLine}\n\n${contactBlock}`,
+        hashtags,
+      },
+    ];
+  }
+
+  // Default: medical_expert
+  return [
+    {
+      id: 'caption-1',
+      styleLabel: 'Mẫu 1 · Phân Tích Chuyên Môn',
+      hook: `🩺 PHÂN TÍCH CA LÂM SÀNG: ${service.toUpperCase()}`,
+      body: `Trong phẫu thuật thẩm mỹ hiện đại, yếu tố an toàn giải phẫu và sự cân đối tổng thể luôn được đặt lên hàng đầu.\n${detailLine}\n• Đánh giá trực tiếp cấu trúc trước can thiệp\n• Theo dõi hậu phẫu sát sao chuẩn quy trình Bệnh viện\n\n${contactBlock}`,
+      hashtags,
+    },
+    {
+      id: 'caption-2',
+      styleLabel: 'Mẫu 2 · Hiệu Quả Lâm Sàng',
+      hook: `📊 Đánh giá kết quả Trước & Sau khi thực hiện ${service}`,
+      body: `Hình ảnh chụp ở cùng điều kiện ánh sáng và góc độ giúp phản ánh trung thực sự cải thiện đường nét.\n${detailLine}\n\n${contactBlock}`,
+      hashtags,
+    },
+    {
+      id: 'caption-3',
+      styleLabel: 'Mẫu 3 · Tư Vấn Chuẩn Y Khoa',
+      hook: `⚕️ Hiểu đúng về kỹ thuật ${service} trước khi quyết định làm đẹp`,
+      body: `Bác sĩ luôn khuyến nghị thăm khám trực tiếp để xác định phương pháp phù hợp nhất với cơ địa từng người.\n${detailLine}\n\n${contactBlock}`,
+      hashtags,
+    },
+  ];
+}
+

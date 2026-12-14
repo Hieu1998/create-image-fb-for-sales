@@ -3,6 +3,7 @@ import sampleBeforeImg from '../assets/images/vietnamese_beauty_portrait_1_17949
 import sampleAfterImg from '../assets/images/vietnamese_beauty_portrait_2_1794984631652.jpg';
 
 export const SAMPLE_LOGO = './assets/aistudio/logo-hai-van_e9ca43cb.png';
+export const SINGLE_FORM_BG = './assets/aistudio/image_b87b2bca.png';
 export const SAMPLE_BEFORE = sampleBeforeImg;
 export const SAMPLE_AFTER = sampleAfterImg;
 

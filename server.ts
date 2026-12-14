@@ -164,9 +164,82 @@ async function createApp() {
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      plugins: [
+        {
+          name: 'disable-middleware-hmr-ws',
+          config() {
+            return { server: { hmr: false, ws: false } };
+          },
+        },
+      ],
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
+
+    // Vite 8 still executes transport.connect() inside /@vite/client in middlewareMode
+    // even when hmr/ws are false, causing "WebSocket closed without opened" behind HTTPS proxies.
+    app.get('/@vite/client', (req, res, next) => {
+      delete req.headers['if-none-match'];
+      delete req.headers['if-modified-since'];
+
+      const origWrite = res.write.bind(res);
+      const origEnd = res.end.bind(res);
+      const chunks: Buffer[] = [];
+
+      res.write = ((chunk: unknown, encoding?: unknown, cb?: unknown) => {
+        if (chunk) {
+          chunks.push(
+            Buffer.isBuffer(chunk)
+              ? chunk
+              : Buffer.from(String(chunk), typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf-8')
+          );
+        }
+        if (typeof encoding === 'function') (encoding as () => void)();
+        else if (typeof cb === 'function') (cb as () => void)();
+        return true;
+      }) as typeof res.write;
+
+      res.end = ((chunk?: unknown, encoding?: unknown, cb?: unknown) => {
+        if (chunk && typeof chunk !== 'function') {
+          chunks.push(
+            Buffer.isBuffer(chunk)
+              ? chunk
+              : Buffer.from(String(chunk), typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf-8')
+          );
+        }
+        const done =
+          typeof chunk === 'function'
+            ? (chunk as () => void)
+            : typeof encoding === 'function'
+            ? (encoding as () => void)
+            : typeof cb === 'function'
+            ? (cb as () => void)
+            : undefined;
+
+        if (chunks.length === 0) {
+          res.write = origWrite;
+          res.end = origEnd;
+          return done ? origEnd(done) : origEnd();
+        }
+
+        let code = Buffer.concat(chunks).toString('utf-8');
+        code = code.replace(
+          'const createWebSocketModuleRunnerTransport = (options) => {',
+          'const createWebSocketModuleRunnerTransport = () => ({ connect({ onMessage }) { onMessage({ type: "connected" }); }, disconnect() {}, send() {} }); const _unusedWebSocketTransport = (options) => {'
+        );
+
+        res.removeHeader('Content-Length');
+        res.removeHeader('ETag');
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.write = origWrite;
+        res.end = origEnd;
+        return done ? origEnd(code, 'utf-8', done) : origEnd(code, 'utf-8');
+      }) as typeof res.end;
+
+      next();
+    });
+
     app.use(vite.middlewares);
   }
 

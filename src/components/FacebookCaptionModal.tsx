@@ -10,7 +10,11 @@ import {
   Hash,
 } from 'lucide-react';
 import { BrandingData, CaptionTone, GeneratedCaptionItem } from '../types';
-import { CAPTION_TONE_OPTIONS, formatCaptionForCopy } from '../utils/captionHelpers';
+import {
+  CAPTION_TONE_OPTIONS,
+  formatCaptionForCopy,
+  generateOfflineCaptions,
+} from '../utils/captionHelpers';
 
 interface FacebookCaptionModalProps {
   isOpen: boolean;
@@ -41,6 +45,7 @@ export const FacebookCaptionModal: React.FC<FacebookCaptionModalProps> = ({
   const [captions, setCaptions] = useState<GeneratedCaptionItem[]>([]);
   const [editableTexts, setEditableTexts] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [offlineNotice, setOfflineNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -60,6 +65,15 @@ export const FacebookCaptionModal: React.FC<FacebookCaptionModalProps> = ({
 
   if (!isOpen) return null;
 
+  const applyGeneratedCaptions = (list: GeneratedCaptionItem[]) => {
+    setCaptions(list);
+    const nextEditable: Record<string, string> = {};
+    list.forEach((item) => {
+      nextEditable[item.id] = formatCaptionForCopy(item, includeHashtags);
+    });
+    setEditableTexts(nextEditable);
+  };
+
   const handleGenerate = async () => {
     const cleanService = serviceInput.trim();
     if (!cleanService) {
@@ -67,28 +81,39 @@ export const FacebookCaptionModal: React.FC<FacebookCaptionModalProps> = ({
       return;
     }
 
+    const requestPayload = {
+      serviceName: cleanService,
+      serviceSubtitle: branding.serviceSubtitle ?? '',
+      tone,
+      extraNotes: extraNotes.trim(),
+      includeClinicInfo,
+      clinicInfo: {
+        brandName: branding.brandName,
+        doctorName: branding.doctorName,
+        doctorTitle: branding.doctorTitle,
+        hotline: branding.hotline,
+        hotlineLabel: branding.hotlineLabel,
+        address: branding.showAddress ? branding.address : '',
+      },
+    };
+
     setIsGenerating(true);
     setErrorMsg(null);
+    setOfflineNotice(null);
+
+    // Works 100% offline without needing Internet access
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      applyGeneratedCaptions(generateOfflineCaptions(requestPayload));
+      setOfflineNotice('Đang dùng chế độ Offline nội bộ (tạo nhanh không cần kết nối mạng).');
+      setIsGenerating(false);
+      return;
+    }
 
     try {
       const response = await fetch('/api/gemini/captions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          serviceName: cleanService,
-          serviceSubtitle: branding.serviceSubtitle ?? '',
-          tone,
-          extraNotes: extraNotes.trim(),
-          includeClinicInfo,
-          clinicInfo: {
-            brandName: branding.brandName,
-            doctorName: branding.doctorName,
-            doctorTitle: branding.doctorTitle,
-            hotline: branding.hotline,
-            hotlineLabel: branding.hotlineLabel,
-            address: branding.showAddress ? branding.address : '',
-          },
-        }),
+        body: JSON.stringify(requestPayload),
       });
 
       const payload = (await response.json().catch(() => ({}))) as {
@@ -97,24 +122,20 @@ export const FacebookCaptionModal: React.FC<FacebookCaptionModalProps> = ({
       };
 
       if (!response.ok || !Array.isArray(payload.captions)) {
-        throw new Error(
-          payload.error ||
-            'Không thể kết nối máy chủ tạo caption AI. Vui lòng kiểm tra kết nối mạng hoặc thử lại sau.'
+        // Fallback smoothly to offline templates so users are never blocked without internet/API key
+        applyGeneratedCaptions(generateOfflineCaptions(requestPayload));
+        setOfflineNotice(
+          payload.error
+            ? `${payload.error} Đã tự động chuyển sang 3 mẫu nội bộ không cần mạng.`
+            : 'Đã tự động tạo 3 mẫu từ bộ thư viện nội bộ (không phụ thuộc mạng).'
         );
+        return;
       }
 
-      setCaptions(payload.captions);
-      const nextEditable: Record<string, string> = {};
-      payload.captions.forEach((item) => {
-        nextEditable[item.id] = formatCaptionForCopy(item, includeHashtags);
-      });
-      setEditableTexts(nextEditable);
-    } catch (err) {
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Không thể tạo caption AI lúc này. Vui lòng thử lại.';
-      setErrorMsg(msg);
+      applyGeneratedCaptions(payload.captions);
+    } catch {
+      applyGeneratedCaptions(generateOfflineCaptions(requestPayload));
+      setOfflineNotice('Không có kết nối máy chủ — đã tạo 3 mẫu từ bộ thư viện Offline nội bộ.');
     } finally {
       setIsGenerating(false);
     }
@@ -345,6 +366,16 @@ export const FacebookCaptionModal: React.FC<FacebookCaptionModalProps> = ({
               Bạn có thể chỉnh sửa trực tiếp từng chữ trước khi sao chép lên Facebook
             </span>
           </div>
+
+          {offlineNotice && (
+            <div
+              role="status"
+              className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-200 text-xs flex items-center gap-2"
+            >
+              <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>{offlineNotice}</span>
+            </div>
+          )}
 
           {/* Error Feedback */}
           {errorMsg && (

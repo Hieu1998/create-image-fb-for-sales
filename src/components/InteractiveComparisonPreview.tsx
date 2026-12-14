@@ -13,8 +13,22 @@ import {
   ArrowDown,
   Check,
   Sparkles,
+  Play,
+  Pause,
+  Film,
 } from 'lucide-react';
-import { FacebookRatio, ImageAdjustments, TemplateDefinition } from '../types';
+import {
+  FacebookRatio,
+  ImageAdjustments,
+  MediaSlotState,
+  SlotCount,
+  TemplateDefinition,
+} from '../types';
+import {
+  calculateMultiSlotBounds,
+  getDimensionsForRatio,
+  hitTestSlotIndex,
+} from '../utils/templateHelpers';
 import { TemplateStripSelector } from './TemplateStripSelector';
 import { RatioSelector } from './RatioSelector';
 
@@ -27,12 +41,14 @@ interface InteractiveComparisonPreviewProps {
   onOpenExport: () => void;
   onOpenCaptionAI?: () => void;
   isRendering?: boolean;
-  beforeAdj: ImageAdjustments;
-  afterAdj: ImageAdjustments;
-  onChangeBeforeAdj: (patch: Partial<ImageAdjustments>) => void;
-  onChangeAfterAdj: (patch: Partial<ImageAdjustments>) => void;
-  onResetBeforeAdj: () => void;
-  onResetAfterAdj: () => void;
+  activeSlotCount: SlotCount;
+  slots: MediaSlotState[];
+  onChangeSlotAdj: (slotIndex: number, patch: Partial<ImageAdjustments>) => void;
+  onResetSlotAdj: (slotIndex: number) => void;
+  hasActiveVideo: boolean;
+  isVideoPlaying: boolean;
+  onToggleVideoPlay: () => void;
+  onRestartVideos: () => void;
 }
 
 export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreviewProps> = ({
@@ -44,22 +60,27 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
   onOpenExport,
   onOpenCaptionAI,
   isRendering,
-  beforeAdj,
-  afterAdj,
-  onChangeBeforeAdj,
-  onChangeAfterAdj,
-  onResetBeforeAdj,
-  onResetAfterAdj,
+  activeSlotCount,
+  slots,
+  onChangeSlotAdj,
+  onResetSlotAdj,
+  hasActiveVideo,
+  isVideoPlaying,
+  onToggleVideoPlay,
+  onRestartVideos,
 }) => {
   const [isAdjustMode, setIsAdjustMode] = useState<boolean>(false);
-  const [activeSide, setActiveSide] = useState<'before' | 'after'>('before');
+  const [activeSlotIdx, setActiveSlotIdx] = useState<number>(0);
   const dragStateRef = useRef<{
-    side: 'before' | 'after';
+    slotIndex: number;
     startX: number;
     startY: number;
     initialOffsetX: number;
     initialOffsetY: number;
   } | null>(null);
+
+  const safeSlotIdx = activeSlotIdx < activeSlotCount ? activeSlotIdx : 0;
+  const activeAdj = slots[safeSlotIdx]?.adj ?? slots[0].adj;
 
   const getAspectRatioStyle = (): React.CSSProperties => {
     switch (selectedRatio) {
@@ -76,27 +97,26 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
     }
   };
 
-  const activeAdj = activeSide === 'before' ? beforeAdj : afterAdj;
-  const updateActiveAdj = activeSide === 'before' ? onChangeBeforeAdj : onChangeAfterAdj;
-  const resetActiveAdj = activeSide === 'before' ? onResetBeforeAdj : onResetAfterAdj;
-
-  const detectSideFromPointer = (clientX: number, _clientY: number, rect: DOMRect): 'before' | 'after' => {
-    return clientX - rect.left < rect.width / 2 ? 'before' : 'after';
+  const detectSlotFromPointer = (clientX: number, clientY: number, rect: DOMRect): number => {
+    const dim = getDimensionsForRatio(selectedRatio);
+    const normX = rect.width > 0 ? ((clientX - rect.left) / rect.width) * dim.width : 0;
+    const normY = rect.height > 0 ? ((clientY - rect.top) / rect.height) * dim.height : 0;
+    const bounds = calculateMultiSlotBounds(template.id, selectedRatio, dim.width, dim.height);
+    return hitTestSlotIndex(normX, normY, bounds.slotRects);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    // Allow direct touch panning when Chỉnh Ảnh mode is active, or mouse dragging anytime on desktop
     if (!isAdjustMode && e.pointerType !== 'mouse') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
     const rect = canvas.getBoundingClientRect();
-    const side = detectSideFromPointer(e.clientX, e.clientY, rect);
-    setActiveSide(side);
-    const current = side === 'before' ? beforeAdj : afterAdj;
+    const slotIndex = detectSlotFromPointer(e.clientX, e.clientY, rect);
+    setActiveSlotIdx(slotIndex);
+    const current = slots[slotIndex]?.adj ?? slots[0].adj;
 
     dragStateRef.current = {
-      side,
+      slotIndex,
       startX: e.clientX,
       startY: e.clientY,
       initialOffsetX: current.offsetX,
@@ -120,8 +140,7 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
     const dx = (e.clientX - drag.startX) * ratioScale;
     const dy = (e.clientY - drag.startY) * ratioScale;
 
-    const updater = drag.side === 'before' ? onChangeBeforeAdj : onChangeAfterAdj;
-    updater({
+    onChangeSlotAdj(drag.slotIndex, {
       offsetX: drag.initialOffsetX + dx,
       offsetY: drag.initialOffsetY + dy,
     });
@@ -138,7 +157,7 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
 
   return (
     <div className="flex flex-col items-center justify-start lg:justify-center w-full h-full px-3 py-3 sm:p-4 lg:p-5 space-y-3 overflow-y-auto">
-      {/* Mobile Facebook Ratio Selector (visible on < md where TopBar hides it) */}
+      {/* Mobile Facebook Ratio Selector */}
       <div className="w-full max-w-xl md:hidden space-y-1.5">
         <div className="flex items-center justify-between text-[11px] text-slate-400 px-0.5">
           <span className="font-medium">Tỷ lệ khung Facebook:</span>
@@ -148,14 +167,14 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
       </div>
 
       {/* Top Preview Controls Bar */}
-      <div className="w-full max-w-xl flex items-center justify-between gap-2 text-xs">
+      <div className="w-full max-w-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-slate-900 rounded-lg border border-slate-800 text-amber-400 font-semibold shadow-sm min-w-0">
           <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">Xem Trước: {template.name}</span>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {isRendering && (
+        <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+          {isRendering && !hasActiveVideo && (
             <span className="hidden sm:flex items-center gap-1 text-[11px] text-amber-400/80 animate-pulse">
               <RefreshCw className="w-3 h-3 animate-spin" />
               <span>Đang render...</span>
@@ -185,7 +204,7 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
             }`}
           >
             <Move className="w-3.5 h-3.5" />
-            <span>{isAdjustMode ? 'Đang Chỉnh Ảnh' : 'Chỉnh Ảnh'}</span>
+            <span>{isAdjustMode ? 'Đang Chỉnh' : 'Chỉnh Khung'}</span>
           </button>
 
           <button
@@ -193,9 +212,9 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
             onClick={onOpenExport}
             className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg bg-amber-400 text-slate-950 font-semibold text-xs hover:bg-amber-300 transition shadow-sm active:scale-95 whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Tải Ảnh Này</span>
-            <span className="sm:hidden">Tải Về</span>
+            {hasActiveVideo ? <Film className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">{hasActiveVideo ? 'Xuất Video Này' : 'Tải Ảnh Này'}</span>
+            <span className="sm:hidden">{hasActiveVideo ? 'Xuất Video' : 'Tải Về'}</span>
           </button>
         </div>
       </div>
@@ -213,6 +232,8 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
           ref={canvasRef}
           data-testid="comparison-canvas"
           data-template-id={template.id}
+          data-slot-count={activeSlotCount}
+          data-has-video={hasActiveVideo ? 'true' : 'false'}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -223,39 +244,62 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
         />
       </div>
 
-      {/* Inline Mobile & Desktop Quick Photo Adjust Strip when Chỉnh Ảnh is active */}
+      {/* Live Video Playback Bar when any active slot contains video */}
+      {hasActiveVideo && (
+        <div className="w-full max-w-xl flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900/90 border border-amber-500/30 text-xs">
+          <div className="flex items-center gap-2 text-amber-200 min-w-0">
+            <Film className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="truncate font-medium">
+              Đang phát xem trước video trong khung mẫu
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleVideoPlay}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold flex items-center gap-1 transition"
+            >
+              {isVideoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              <span>{isVideoPlaying ? 'Tạm dừng' : 'Phát tiếp'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onRestartVideos}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium flex items-center gap-1 transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Từ đầu</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Inline Mobile & Desktop Quick Photo/Video Adjust Strip */}
       {isAdjustMode && (
         <div className="w-full max-w-xl p-3 rounded-xl bg-slate-900/95 border border-emerald-500/40 shadow-lg space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800">
-              <button
-                type="button"
-                onClick={() => setActiveSide('before')}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition ${
-                  activeSide === 'before'
-                    ? 'bg-amber-400 text-slate-950'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                Ảnh TRƯỚC
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveSide('after')}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition ${
-                  activeSide === 'after'
-                    ? 'bg-amber-400 text-slate-950'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                Ảnh SAU
-              </button>
+            <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800 flex-wrap">
+              {Array.from({ length: activeSlotCount }, (_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setActiveSlotIdx(idx)}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition ${
+                    safeSlotIdx === idx
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Khung {idx + 1}
+                </button>
+              ))}
             </div>
 
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={resetActiveAdj}
+                onClick={() => onResetSlotAdj(safeSlotIdx)}
                 className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 flex items-center gap-1"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -273,16 +317,15 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
           </div>
 
           <p className="text-[11px] text-emerald-300/90">
-            Chạm kéo trực tiếp trên ảnh Trước / Sau hoặc dùng nút bên dưới:
+            Chạm kéo trực tiếp lên ô muốn chỉnh trên khung xem trước hoặc dùng thanh trượt:
           </p>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            {/* Quick Zoom Controls */}
             <div className="flex items-center gap-2 w-full sm:flex-1 min-w-0">
               <button
                 type="button"
                 aria-label="Thu nhỏ trên xem trước"
-                onClick={() => updateActiveAdj({ scale: activeAdj.scale - 0.1 })}
+                onClick={() => onChangeSlotAdj(safeSlotIdx, { scale: activeAdj.scale - 0.1 })}
                 className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center shrink-0"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
@@ -294,13 +337,13 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
                 max={2.5}
                 step={0.02}
                 value={activeAdj.scale}
-                onChange={(e) => updateActiveAdj({ scale: parseFloat(e.target.value) })}
+                onChange={(e) => onChangeSlotAdj(safeSlotIdx, { scale: parseFloat(e.target.value) })}
                 className="flex-1 min-w-0 accent-amber-400 cursor-pointer"
               />
               <button
                 type="button"
                 aria-label="Phóng to trên xem trước"
-                onClick={() => updateActiveAdj({ scale: activeAdj.scale + 0.1 })}
+                onClick={() => onChangeSlotAdj(safeSlotIdx, { scale: activeAdj.scale + 0.1 })}
                 className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center shrink-0"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
@@ -310,12 +353,11 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
               </span>
             </div>
 
-            {/* Quick Directional Nudge Buttons */}
             <div className="flex items-center justify-center sm:justify-end gap-1.5 shrink-0">
               <button
                 type="button"
                 aria-label="Dịch trái"
-                onClick={() => updateActiveAdj({ offsetX: activeAdj.offsetX - 15 })}
+                onClick={() => onChangeSlotAdj(safeSlotIdx, { offsetX: activeAdj.offsetX - 15 })}
                 className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
@@ -323,7 +365,7 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
               <button
                 type="button"
                 aria-label="Dịch lên"
-                onClick={() => updateActiveAdj({ offsetY: activeAdj.offsetY - 15 })}
+                onClick={() => onChangeSlotAdj(safeSlotIdx, { offsetY: activeAdj.offsetY - 15 })}
                 className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
               >
                 <ArrowUp className="w-3.5 h-3.5" />
@@ -331,7 +373,7 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
               <button
                 type="button"
                 aria-label="Dịch xuống"
-                onClick={() => updateActiveAdj({ offsetY: activeAdj.offsetY + 15 })}
+                onClick={() => onChangeSlotAdj(safeSlotIdx, { offsetY: activeAdj.offsetY + 15 })}
                 className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
               >
                 <ArrowDown className="w-3.5 h-3.5" />
@@ -339,7 +381,7 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
               <button
                 type="button"
                 aria-label="Dịch phải"
-                onClick={() => updateActiveAdj({ offsetX: activeAdj.offsetX + 15 })}
+                onClick={() => onChangeSlotAdj(safeSlotIdx, { offsetX: activeAdj.offsetX + 15 })}
                 className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
               >
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -349,7 +391,7 @@ export const InteractiveComparisonPreview: React.FC<InteractiveComparisonPreview
         </div>
       )}
 
-      {/* QUICK TEMPLATE STRIP SELECTOR (Directly underneath canvas, instant 1-click swap!) */}
+      {/* Quick Template Strip Selector */}
       <TemplateStripSelector
         selectedTemplateId={template.id}
         onSelectTemplate={onSelectTemplate}

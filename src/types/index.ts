@@ -11,12 +11,24 @@ export interface RatioOption {
 
 export type TemplateId =
   | 'luxury_gold'
+  | 'single_royal_navy_silk'
+  | 'dual_royal_navy_silk'
+  | 'royal_navy_silk_exact'
   | 'diagonal_split'
   | 'minimal_consult'
   | 'minimal_luxe_gold'
   | 'minimal_silk_ivory'
   | 'minimal_diagonal_prism'
-  | 'minimal_arch_editorial';
+  | 'minimal_arch_editorial'
+  | 'triptych_luxury_gold'
+  | 'triptych_editorial_hero'
+  | 'triptych_silk_ivory'
+  | 'quad_luxury_gold'
+  | 'quad_minimal_zalo'
+  | 'quad_clinical_strip';
+
+export type MediaType = 'image' | 'video';
+export type SlotCount = 1 | 2 | 3 | 4;
 
 export type TextFontFamily = 'sans' | 'serif';
 export type TextAlignOption = 'left' | 'center' | 'right';
@@ -32,6 +44,7 @@ export interface TemplateDefinition {
   textColor: string;
   fontHeading: 'serif' | 'sans';
   accentGold?: boolean;
+  slotCount?: SlotCount;
 }
 
 export interface ImageAdjustments {
@@ -53,6 +66,25 @@ export interface ImageAdjustments {
   };
 }
 
+export interface MediaSlotState {
+  url: string;
+  mediaType: MediaType;
+  adj: ImageAdjustments;
+  durationSec?: number;
+}
+
+export interface StickerItem {
+  id: string;
+  type: 'badge' | 'star' | 'heart' | 'fire' | 'crown' | 'custom';
+  text: string;
+  xPercent: number; // 0 to 100
+  yPercent: number; // 0 to 100
+  scale: number; // 0.5 to 2.0
+  rotation: number; // degrees
+  bgColor?: string;
+  textColor?: string;
+}
+
 export interface BrandingData {
   brandName: string;
   subTitle: string;
@@ -65,8 +97,11 @@ export interface BrandingData {
   serviceAlign?: TextAlignOption;
   doctorFont?: TextFontFamily;
   doctorAlign?: TextAlignOption;
+  singleLabel?: string;
   beforeLabel: string;
   afterLabel: string;
+  slot3Label?: string;
+  slot4Label?: string;
   vsLabel?: string;
   hotline: string;
   hotlineLabel?: string;
@@ -82,6 +117,7 @@ export interface BrandingData {
   trustBadge: string;
   accentColor: string;
   badgeStyle: 'modern_pill' | 'gold_ribbon' | 'clinical_stamp' | 'minimal_text';
+  stickers?: StickerItem[];
 }
 
 export interface SurgeryCasePreset {
