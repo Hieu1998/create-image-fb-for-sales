@@ -161,20 +161,26 @@ export function getTemplateSlotCount(templateId: TemplateId): 1 | 2 | 3 | 4 {
   if (templateId === 'single_royal_navy_silk') {
     return 1;
   }
-  if (templateId === 'dual_royal_navy_silk' || templateId === 'royal_navy_silk_exact') {
+  if (
+    templateId === 'dual_royal_navy_silk' ||
+    templateId === 'royal_navy_silk_exact'
+  ) {
     return 2;
   }
   if (
     templateId === 'triptych_luxury_gold' ||
     templateId === 'triptych_editorial_hero' ||
-    templateId === 'triptych_silk_ivory'
+    templateId === 'triptych_silk_ivory' ||
+    templateId === 'triptych_royal_navy_silk' ||
+    templateId === 'triptych_asymmetric_royal_navy'
   ) {
     return 3;
   }
   if (
     templateId === 'quad_luxury_gold' ||
     templateId === 'quad_minimal_zalo' ||
-    templateId === 'quad_clinical_strip'
+    templateId === 'quad_clinical_strip' ||
+    templateId === 'quad_royal_navy_silk'
   ) {
     return 4;
   }
@@ -211,7 +217,9 @@ export function getTemplateLayoutConfig(
   if (
     templateId === 'single_royal_navy_silk' ||
     templateId === 'dual_royal_navy_silk' ||
-    templateId === 'royal_navy_silk_exact'
+    templateId === 'royal_navy_silk_exact' ||
+    templateId === 'triptych_royal_navy_silk' ||
+    templateId === 'quad_royal_navy_silk'
   ) {
     return {
       headerHeight: ratio === '1.91:1' ? 74 : isBanner ? 96 : isStory ? 126 : ratio === '4:5' ? 114 : 98,
@@ -324,16 +332,67 @@ export function calculateMultiSlotBounds(
         ],
       };
     }
-    if (templateId === 'royal_navy_silk_exact') {
-      const outerPad = isBanner ? 40 : 64;
-      const gap = isBanner ? 20 : 26;
-      const mediaY = isBanner ? 110 : Math.round(canvasHeight * 0.45);
-      const mediaH = isBanner ? canvasHeight - 200 : Math.round(canvasHeight * 0.42);
+    if (
+      templateId === 'royal_navy_silk_exact' ||
+      templateId === 'triptych_royal_navy_silk' ||
+      templateId === 'triptych_asymmetric_royal_navy' ||
+      templateId === 'quad_royal_navy_silk'
+    ) {
+      const headerH = headerHeight;
+      const footerH = footerHeight;
+      const outerPad = isBanner ? 36 : 48;
+      const gap = isBanner ? 14 : 18;
+      const mediaY = headerH + (isBanner ? 8 : 14);
+      const mediaH = canvasHeight - headerH - footerH - (isBanner ? 18 : 28);
       const mediaW = canvasWidth - outerPad * 2;
+
+      if (templateId === 'triptych_royal_navy_silk' || templateId === 'triptych_asymmetric_royal_navy') {
+        const leftW = Math.round((mediaW - gap) * 0.42);
+        const rightW = mediaW - gap - leftW;
+        const halfH = (mediaH - gap) / 2;
+        return {
+          headerRect: { x: 0, y: 0, width: canvasWidth, height: headerH },
+          footerRect: { x: 0, y: canvasHeight - footerH, width: canvasWidth, height: footerH },
+          slotRects: [
+            { x: outerPad, y: mediaY, width: leftW, height: halfH },
+            { x: outerPad, y: mediaY + halfH + gap, width: leftW, height: halfH },
+            { x: outerPad + leftW + gap, y: mediaY, width: rightW, height: mediaH },
+          ],
+        };
+      }
+
+      if (templateId === 'quad_royal_navy_silk') {
+        if (isBanner) {
+          const colW = (mediaW - gap * 3) / 4;
+          return {
+            headerRect: { x: 0, y: 0, width: canvasWidth, height: headerH },
+            footerRect: { x: 0, y: canvasHeight - footerH, width: canvasWidth, height: footerH },
+            slotRects: [0, 1, 2, 3].map((idx) => ({
+              x: outerPad + idx * (colW + gap),
+              y: mediaY,
+              width: colW,
+              height: mediaH,
+            })),
+          };
+        }
+        const cellW = (mediaW - gap) / 2;
+        const cellH = (mediaH - gap) / 2;
+        return {
+          headerRect: { x: 0, y: 0, width: canvasWidth, height: headerH },
+          footerRect: { x: 0, y: canvasHeight - footerH, width: canvasWidth, height: footerH },
+          slotRects: [
+            { x: outerPad, y: mediaY, width: cellW, height: cellH },
+            { x: outerPad + cellW + gap, y: mediaY, width: cellW, height: cellH },
+            { x: outerPad, y: mediaY + cellH + gap, width: cellW, height: cellH },
+            { x: outerPad + cellW + gap, y: mediaY + cellH + gap, width: cellW, height: cellH },
+          ],
+        };
+      }
+
       const colW = (mediaW - gap) / 2;
       return {
-        headerRect: { x: 0, y: 0, width: canvasWidth, height: mediaY },
-        footerRect: { x: 0, y: mediaY + mediaH, width: canvasWidth, height: canvasHeight - (mediaY + mediaH) },
+        headerRect: { x: 0, y: 0, width: canvasWidth, height: headerH },
+        footerRect: { x: 0, y: canvasHeight - footerH, width: canvasWidth, height: footerH },
         slotRects: [
           { x: outerPad, y: mediaY, width: colW, height: mediaH },
           { x: outerPad + colW + gap, y: mediaY, width: colW, height: mediaH },
@@ -395,7 +454,7 @@ export function calculateMultiSlotBounds(
   }
 
   if (slotCount === 3) {
-    if (templateId === 'triptych_luxury_gold') {
+    if (templateId === 'triptych_luxury_gold' || templateId === 'triptych_royal_navy_silk') {
       const safeHeaderH = Math.min(headerHeight, canvasHeight * 0.22);
       const safeFooterH = Math.min(footerHeight, canvasHeight * 0.2);
       const pad = isBanner ? 14 : 18;

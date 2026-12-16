@@ -1594,6 +1594,259 @@ function drawRoyalNavySilkDualPoster(
   ctx.restore();
 }
 
+function drawRoyalNavySilkMultiPoster(
+  ctx: CanvasRenderingContext2D,
+  logicalW: number,
+  logicalH: number,
+  ratio: FacebookRatio,
+  logoImg: HTMLImageElement | null,
+  mediaList: CanvasMediaInput[],
+  adjList: ImageAdjustments[],
+  slotLabels: string[],
+  vsText: string,
+  branding: BrandingData,
+  template: TemplateDefinition,
+  fullHotline: string,
+  slotHolePunchOnly: boolean
+) {
+  const layout = calculateMultiSlotBounds(template.id, ratio, logicalW, logicalH);
+  const topShieldH = layout.headerRect.height;
+  const botShieldH = layout.footerRect.height;
+  const isBanner = ratio === '16:9' || ratio === '1.91:1';
+
+  const navyGrad = ctx.createLinearGradient(0, 0, logicalW, logicalH);
+  navyGrad.addColorStop(0, '#0E2646');
+  navyGrad.addColorStop(0.5, '#0B213E');
+  navyGrad.addColorStop(1, '#071529');
+  ctx.fillStyle = navyGrad;
+  ctx.fillRect(0, 0, logicalW, logicalH);
+
+  const radialGlow = ctx.createRadialGradient(
+    logicalW / 2,
+    logicalH / 2,
+    50,
+    logicalW / 2,
+    logicalH / 2,
+    Math.max(logicalW, logicalH) * 0.65
+  );
+  radialGlow.addColorStop(0, 'rgba(250, 246, 236, 0.12)');
+  radialGlow.addColorStop(0.5, 'rgba(11, 33, 62, 0.05)');
+  radialGlow.addColorStop(1, 'rgba(7, 21, 41, 0)');
+  ctx.fillStyle = radialGlow;
+  ctx.fillRect(0, 0, logicalW, logicalH);
+
+  const outerPad = isBanner ? 22 : 30;
+  const innerPad = isBanner ? 32 : 42;
+  const notch = isBanner ? 18 : 24;
+
+  const drawSteppedFrame = (inset: number, lineWidth: number, alpha: number) => {
+    const x1 = inset;
+    const y1 = inset;
+    const x2 = logicalW - inset;
+    const y2 = logicalH - inset;
+    ctx.save();
+    ctx.strokeStyle = alpha > 0.85 ? '#C89E44' : 'rgba(200, 158, 68, 0.58)';
+    ctx.lineWidth = lineWidth;
+    ctx.beginPath();
+    ctx.moveTo(x1 + notch, y1);
+    ctx.lineTo(x2 - notch, y1);
+    ctx.lineTo(x2 - notch, y1 + notch);
+    ctx.lineTo(x2, y1 + notch);
+    ctx.lineTo(x2, y2 - notch);
+    ctx.lineTo(x2 - notch, y2 - notch);
+    ctx.lineTo(x2 - notch, y2);
+    ctx.lineTo(x1 + notch, y2);
+    ctx.lineTo(x1 + notch, y2 - notch);
+    ctx.lineTo(x1, y2 - notch);
+    ctx.lineTo(x1, y1 + notch);
+    ctx.lineTo(x1 + notch, y1 + notch);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  drawSteppedFrame(outerPad, 1.8, 0.95);
+  drawSteppedFrame(innerPad, 1.1, 0.65);
+
+  const topShieldTopW = Math.min(logicalW * (isBanner ? 0.5 : 0.62), 680);
+  const topShieldBotW = topShieldTopW - topShieldH * 1.1;
+  const cx = logicalW / 2;
+  const goldTrimGrad = ctx.createLinearGradient(cx - topShieldTopW / 2, 0, cx + topShieldTopW / 2, topShieldH);
+  goldTrimGrad.addColorStop(0, '#B08532');
+  goldTrimGrad.addColorStop(0.5, '#F2DC94');
+  goldTrimGrad.addColorStop(1, '#9E7426');
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(6, 17, 34, 0.35)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 6;
+  const topShieldGrad = ctx.createLinearGradient(0, 0, 0, topShieldH);
+  topShieldGrad.addColorStop(0, '#091B34');
+  topShieldGrad.addColorStop(1, '#132F55');
+  ctx.fillStyle = topShieldGrad;
+  ctx.beginPath();
+  ctx.moveTo(cx - topShieldTopW / 2, 0);
+  ctx.lineTo(cx + topShieldTopW / 2, 0);
+  ctx.lineTo(cx + topShieldBotW / 2, topShieldH);
+  ctx.lineTo(cx - topShieldBotW / 2, topShieldH);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = goldTrimGrad;
+  ctx.stroke();
+  ctx.restore();
+
+  const hdrLogoR = isBanner ? 21 : 27;
+  const brandTitle = (branding.brandName ?? 'TƯ VẤN THẨM MỸ').trim().toUpperCase();
+  const brandSub = (branding.subTitle ?? 'CHUẨN Y KHOA ĐÀ NẴNG').trim().toUpperCase();
+  const maxHdrTextW = Math.max(200, topShieldBotW - hdrLogoR * 2 - 58);
+
+  ctx.save();
+  const logoCenterX = cx - topShieldBotW / 2 + 34 + hdrLogoR;
+  const logoCenterY = topShieldH / 2 - 2;
+  if (logoImg) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(logoCenterX, logoCenterY, hdrLogoR, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.clip();
+    const innerPadL = hdrLogoR * 0.22;
+    const availL = hdrLogoR * 2 - innerPadL * 2;
+    const imgAspect = logoImg.naturalWidth / (logoImg.naturalHeight || 1);
+    const dw = imgAspect > 1 ? availL : availL * imgAspect;
+    const dh = imgAspect > 1 ? availL / imgAspect : availL;
+    ctx.drawImage(logoImg, logoCenterX - dw / 2, logoCenterY - dh / 2, dw, dh);
+    ctx.restore();
+    ctx.strokeStyle = '#DFBC66';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(logoCenterX, logoCenterY, hdrLogoR, 0, Math.PI * 2);
+    ctx.stroke();
+  } else {
+    drawLotusMedicalEmblem(ctx, logoCenterX, logoCenterY, hdrLogoR * 1.15, '#DFBC66');
+  }
+
+  const hdrTextX = logoCenterX + hdrLogoR + 14;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  if (brandTitle && brandSub) {
+    ctx.fillStyle = '#E8CA7A';
+    ctx.font = `bold ${isBanner ? 18 : 22}px ${resolveFontFamily(template.fontHeading, 'sans')}`;
+    ctx.fillText(brandTitle, hdrTextX, logoCenterY - (isBanner ? 9 : 11), maxHdrTextW);
+
+    ctx.fillStyle = '#F7F1E3';
+    ctx.font = `600 ${isBanner ? 12 : 14}px Montserrat, "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText(brandSub, hdrTextX, logoCenterY + (isBanner ? 11 : 13), maxHdrTextW);
+  } else if (brandTitle) {
+    ctx.fillStyle = '#E8CA7A';
+    ctx.font = `bold ${isBanner ? 20 : 24}px ${resolveFontFamily(template.fontHeading, 'sans')}`;
+    ctx.fillText(brandTitle, hdrTextX, logoCenterY, maxHdrTextW);
+  }
+  ctx.restore();
+
+  layout.slotRects.forEach((rect, idx) => {
+    const media = mediaList[idx];
+    const adj = adjList[idx];
+    const label = slotLabels[idx] || `Khung ${idx + 1}`;
+    const cardRadius = 14;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(9, 25, 48, 0.35)';
+    ctx.shadowBlur = 20;
+    ctx.shadowOffsetY = 8;
+    ctx.fillStyle = '#FAF6EC';
+    ctx.beginPath();
+    ctx.roundRect(rect.x - 4, rect.y - 4, rect.width + 8, rect.height + 8, cardRadius + 3);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(rect.x, rect.y, rect.width, rect.height, cardRadius);
+    ctx.clip();
+    drawTransformedMedia(ctx, media, rect, adj, slotHolePunchOnly);
+    ctx.restore();
+
+    ctx.save();
+    const frameGrad = ctx.createLinearGradient(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
+    frameGrad.addColorStop(0, '#A87D2A');
+    frameGrad.addColorStop(0.4, '#F4DF9B');
+    frameGrad.addColorStop(0.75, '#C89E44');
+    frameGrad.addColorStop(1, '#8E661D');
+    ctx.strokeStyle = frameGrad;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.roundRect(rect.x, rect.y, rect.width, rect.height, cardRadius);
+    ctx.stroke();
+    ctx.restore();
+
+    if (label.trim()) {
+      drawStylizedBadge(ctx, label.toUpperCase(), rect.x + rect.width / 2, rect.y + 26, idx > 0, template, rect.width - 20);
+    }
+  });
+
+  if (layout.slotRects.length === 4 && vsText) {
+    const topLeft = layout.slotRects[0];
+    const botRight = layout.slotRects[3];
+    const centerX = (topLeft.x + topLeft.width + botRight.x) / 2;
+    const centerY = (topLeft.y + topLeft.height + botRight.y) / 2;
+    drawDiamondVsMedallion(ctx, vsText, centerX, centerY, '#0B213E', '#D4AF37', '#F9E79F', 20);
+  }
+
+  const botShieldBotW = Math.min(logicalW * (isBanner ? 0.52 : 0.64), 700);
+  const botShieldTopW = botShieldBotW - botShieldH * 1.1;
+  const botTopY = logicalH - botShieldH;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(6, 17, 34, 0.4)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = -4;
+  const botGrad = ctx.createLinearGradient(0, botTopY, 0, logicalH);
+  botGrad.addColorStop(0, '#132F55');
+  botGrad.addColorStop(1, '#08182E');
+  ctx.fillStyle = botGrad;
+  ctx.beginPath();
+  ctx.moveTo(cx - botShieldTopW / 2, botTopY);
+  ctx.lineTo(cx + botShieldTopW / 2, botTopY);
+  ctx.lineTo(cx + botShieldBotW / 2, logicalH);
+  ctx.lineTo(cx - botShieldBotW / 2, logicalH);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = goldTrimGrad;
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  const maxBotTextW = Math.max(200, botShieldTopW - 44);
+  const botSubText = stripLuxuryEmoji(
+    branding.showAddress && branding.address.trim()
+      ? branding.address.trim()
+      : (branding.promoText ?? 'Đà Nẵng & Các Khu Vực Lân Cận').trim()
+  );
+  const hotlineText = fullHotline || 'HOTLINE / ZALO: 0327.168.817';
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (botSubText) {
+    ctx.fillStyle = '#F2D587';
+    ctx.font = `bold ${isBanner ? 19 : 23}px Montserrat, "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText(hotlineText, cx, botTopY + botShieldH * 0.38, maxBotTextW);
+
+    ctx.fillStyle = '#F5EFE2';
+    ctx.font = `500 ${isBanner ? 14 : 16}px ${resolveFontFamily('sans', 'sans')}`;
+    ctx.fillText(botSubText, cx, botTopY + botShieldH * 0.69, maxBotTextW);
+  } else {
+    ctx.fillStyle = '#F2D587';
+    ctx.font = `bold ${isBanner ? 21 : 25}px Montserrat, "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText(hotlineText, cx, botTopY + botShieldH * 0.52, maxBotTextW);
+  }
+  ctx.restore();
+}
+
 /**
  * Draws the exact reference original Đà Nẵng poster with 2 editable photo/video slots in the center.
  */
@@ -2150,6 +2403,28 @@ export function renderSurgeryComparisonCanvas({
       mediaList[1],
       adjList[0],
       adjList[1],
+      branding,
+      template,
+      fullHotline,
+      slotHolePunchOnly
+    );
+  } else if ((slotCount === 3 || slotCount === 4) && (template.id === 'triptych_royal_navy_silk' || template.id === 'triptych_asymmetric_royal_navy' || template.id === 'quad_royal_navy_silk')) {
+    drawRoyalNavySilkMultiPoster(
+      ctx,
+      logicalW,
+      logicalH,
+      ratio,
+      logoImg,
+      mediaList,
+      adjList,
+      slotLabels.map((l, i) => {
+        if (l && l !== `Khung ${i+1}`) return l;
+        if (template.id === 'triptych_asymmetric_royal_navy') {
+          return i === 0 ? 'TRƯỚC PHẪU THUẬT' : i === 1 ? 'SAU PHẪU THUẬT' : 'GÓC NGHIÊNG HOÀN THIỆN';
+        }
+        return l;
+      }),
+      vsText,
       branding,
       template,
       fullHotline,

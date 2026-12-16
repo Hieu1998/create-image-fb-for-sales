@@ -23,9 +23,12 @@ export type TemplateId =
   | 'triptych_luxury_gold'
   | 'triptych_editorial_hero'
   | 'triptych_silk_ivory'
+  | 'triptych_royal_navy_silk'
+  | 'triptych_asymmetric_royal_navy'
   | 'quad_luxury_gold'
   | 'quad_minimal_zalo'
-  | 'quad_clinical_strip';
+  | 'quad_clinical_strip'
+  | 'quad_royal_navy_silk';
 
 export type MediaType = 'image' | 'video';
 export type SlotCount = 1 | 2 | 3 | 4;

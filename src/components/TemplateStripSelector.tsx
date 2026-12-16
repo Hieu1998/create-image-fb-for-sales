@@ -56,6 +56,25 @@ export const TemplateStripSelector: React.FC<TemplateStripSelectorProps> = ({
       );
     }
 
+    if (id === 'triptych_asymmetric_royal_navy') {
+      return (
+        <div
+          className="w-full h-14 rounded-lg overflow-hidden relative flex flex-col justify-between p-1.5 mb-2 border border-amber-400/75"
+          style={{ backgroundColor: template.bgColor }}
+        >
+          <div className="w-12 h-2 mx-auto rounded-b-sm bg-[#0B213E] border-b border-x border-amber-400/80" />
+          <div className="flex-1 flex items-stretch gap-1 my-0.5">
+            <div className="w-[42%] flex flex-col gap-0.5">
+              <div className="flex-1 bg-slate-800/90 rounded-[2px] border border-amber-400/40 flex items-center justify-center text-[6px] text-amber-200 font-bold">1</div>
+              <div className="flex-1 bg-slate-800/90 rounded-[2px] border border-amber-400/40 flex items-center justify-center text-[6px] text-amber-200 font-bold">2</div>
+            </div>
+            <div className="flex-1 bg-slate-700/90 rounded-[2px] border border-amber-400/80 flex items-center justify-center text-[7px] text-amber-200 font-bold">3</div>
+          </div>
+          <div className="w-14 h-2 mx-auto rounded-t-sm bg-[#0B213E] border-t border-x border-amber-400/80" />
+        </div>
+      );
+    }
+
     if (id === 'triptych_luxury_gold') {
       return (
         <div

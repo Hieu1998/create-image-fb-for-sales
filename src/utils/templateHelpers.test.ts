@@ -102,8 +102,11 @@ test('TEMPLATES keeps single_royal_navy_silk, dual_royal_navy_silk, royal_navy_s
     'quad_luxury_gold',
     'quad_minimal_zalo',
     'quad_clinical_strip',
+    'triptych_royal_navy_silk',
+    'triptych_asymmetric_royal_navy',
+    'quad_royal_navy_silk',
   ]);
-  assert.equal(TEMPLATES.length, 16);
+  assert.equal(TEMPLATES.length, 19);
 });
 
 test('getTemplateSlotCount returns 1, 2, 3, or 4 accurately across all templates', () => {
@@ -115,9 +118,12 @@ test('getTemplateSlotCount returns 1, 2, 3, or 4 accurately across all templates
   assert.equal(getTemplateSlotCount('triptych_luxury_gold'), 3);
   assert.equal(getTemplateSlotCount('triptych_editorial_hero'), 3);
   assert.equal(getTemplateSlotCount('triptych_silk_ivory'), 3);
+  assert.equal(getTemplateSlotCount('triptych_royal_navy_silk'), 3);
+  assert.equal(getTemplateSlotCount('triptych_asymmetric_royal_navy'), 3);
   assert.equal(getTemplateSlotCount('quad_luxury_gold'), 4);
   assert.equal(getTemplateSlotCount('quad_minimal_zalo'), 4);
   assert.equal(getTemplateSlotCount('quad_clinical_strip'), 4);
+  assert.equal(getTemplateSlotCount('quad_royal_navy_silk'), 4);
 });
 
 test('isMinimalOnlyTemplate and getTemplateLayoutConfig distinguish full vs Ảnh + Zalo templates', () => {
